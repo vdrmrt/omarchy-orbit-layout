@@ -6,10 +6,12 @@
   "author": "vdrmrt",
   "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
   "kinds": [
-    "bar-widget"
+    "bar-widget",
+    "service"
   ],
   "entryPoints": {
-    "barWidget": "Workspaces.qml"
+    "barWidget": "Workspaces.qml",
+    "service": "Service.qml"
   },
   "barWidget": {
     "displayName": "Orbit Workspaces",

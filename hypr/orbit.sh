@@ -190,7 +190,7 @@ else
   case "$current" in dwindle) target=orbit ;; orbit) target=scrolling ;; scrolling) target=floating ;; floating) target=dwindle ;; *) target=dwindle ;; esac
 fi
 if [[ $target == orbit ]] && [[ $(hyprctl eval 'assert(o.orbit_available)') != ok ]]; then
-  failure="Run ./install.sh in the Orbit plugin directory to enable the layout."
+  failure="Orbit is not registered. Check hyprctl configerrors and restart the Omarchy shell."
   exit 1
 fi
 mode=$target

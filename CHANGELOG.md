@@ -2,9 +2,10 @@
 
 ## 1.0.0 (unreleased)
 
-- Install and update through the Omarchy plugin manager, with a manual setup step for Hyprland.
-- Migrate the original widget from `vdrmrt.workspaces` to `io.github.vdrmrt.orbit` while keeping saved workspace settings.
-- Preserve the manager's Git checkout during uninstall and tolerate missing plugin files on Hyprland reload.
+- Enable the workspace widget, Lua layout and shortcuts together through Omarchy Plugins.
+- Restore Orbit after Hyprland reloads without editing personal configuration files.
+- Restore configured shortcuts on disable or removal and retain workspace preferences.
+- Use the plugin ID `io.github.vdrmrt.orbit`.
 - Check that Orbit is registered before cycling into it.
 - Adopt the MIT license.
 

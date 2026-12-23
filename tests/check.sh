@@ -8,6 +8,9 @@ state=$XDG_STATE_HOME/omarchy
 mkdir -p "$state/orbit/aspect" "$state/toggles/hypr"
 luac -p hypr/bindings.lua
 lua tests/test-orbit.lua
+mkdir -p "$HOME/.config/omarchy/plugins"
+ln -s "$PWD" "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit"
+lua tests/test-runtime.lua
 cat > "$tmp/hyprctl" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
@@ -142,4 +145,3 @@ cmp "$tmp/widths" "$state/orbit/1.widths"
 cmp "$tmp/aspect" "$state/orbit/aspect/1"
 [[ -z $(find "$state" -name '*.backup' -print -quit) ]]
 echo 'Concurrent layout and aspect actions, failed writes, eval and reload rollback passed'
-python3 -B tests/test-setup.py
