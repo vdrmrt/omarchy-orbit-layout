@@ -1,6 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Lua's standard file API cannot check a descriptor's type or request
+# exclusive creation. Keep these operations in the existing shell helper.
+if [[ ${1:-} == state-read || ${1:-} == state-write ]]; then
+  parent=${2%/*}
+  name=${2##*/}
+  [[ -n $name && ! -L $parent && -d $parent ]]
+  unset CDPATH
+  cd -P -- "$parent"
+  if [[ $1 == state-read ]]; then
+    [[ ! -L $name && -f $name ]]
+    exec 3<"$name"
+    # Check the actual opened file and read from that same descriptor.
+    [[ -f /proc/self/fd/3 && ! -L $name && $name -ef /proc/self/fd/3 ]]
+    head -c 65537 <&3
+  else
+    umask 077
+    tmp=$(mktemp -d .orbit-XXXXXXXXXX)
+    trap 'rm -f -- "$tmp/data"; rm -d -- "$tmp"' EXIT
+    set -C
+    printf '%s' "$3" >"$tmp/data"
+    mv -fT -- "$tmp/data" "$name"
+  fi
+  printf '\0'
+  exit 0
+fi
+
 state="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy"
 layouts="$state/workspace-layouts"
 dir=$(dirname "$0")
@@ -181,6 +207,14 @@ write_state() {
   fi
 }
 
+read_preset() {
+  lua - "$dir/state.lua" "$1" <<'LUA'
+local value = dofile(arg[1]).read_line(arg[2])
+if not value then os.exit(1) end
+print(value)
+LUA
+}
+
 aspect() {
   local choice="$state/single-window-aspect-choice" label="Single-window" value next
   # A shortcut queued across a reload must never overwrite global settings
@@ -189,7 +223,7 @@ aspect() {
     failure='Orbit is not active on this workspace. The aspect setting was left unchanged.'
     return 1
   fi
-  value=$(perl "$dir/state-io.pl" first "$choice" || true)
+  value=$(read_preset "$choice" || true)
   if [[ $current == lua:orbit ]]; then
     if [[ ! -f $toggle ]]; then
       omarchy-notification-send 'Enable the single-window aspect toggle first (Super + Ctrl + Backspace).'
@@ -198,7 +232,7 @@ aspect() {
     label="Orbit workspace $id"
     [[ ! -L $state/orbit/aspect ]] || return 1
     choice="$state/orbit/aspect/$id"
-    if [[ -e $choice ]]; then value=$(perl "$dir/state-io.pl" first "$choice"); fi
+    if [[ -e $choice ]]; then value=$(read_preset "$choice"); fi
   fi
   next=$(lua - "$dir/geometry.lua" "$value" <<'LUA'
 local ratios = dofile(arg[1]).aspect_ratios

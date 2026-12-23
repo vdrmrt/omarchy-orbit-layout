@@ -8,7 +8,7 @@
 - Show **Orbit Layout** in Omarchy Plugins and keep the ID `io.github.vdrmrt.orbit`.
 - Default the bar placement prompt to the left section. Press Esc to keep the stock widget’s position.
 - Check that Orbit is registered before cycling into it.
-- Protect saved layouts with exclusive temporary files, directory locking and bounded reads using Perl.
+- Protect saved layouts with exclusive temporary files, directory locking and bounded reads.
 - Retry failed saves of window order and divider positions while Hyprland is running.
 - Clean up inactive session order files older than seven days.
 - Adopt the MIT license.

@@ -23,7 +23,10 @@ assert(#state.read_order('98') == 0)
 local store = state.open(dofile('hypr/geometry.lua'))
 store.center_ratio('98')
 assert(not next(store.sizes('98')))
-for _,data in ipairs({'x\n' .. ('y'):rep(4097), ('x\n'):rep(1025), ('x'):rep(1024)..('\n'..('y'):rep(1024)):rep(63), 'x\n\0'}) do
+local full = (('x'):rep(63)..'\n'):rep(1024)
+assert(io.open(path, 'w')):write(full):close()
+assert(#state.read_order('99') == 1024)
+for _,data in ipairs({'x\n' .. ('y'):rep(4097), ('x\n'):rep(1025), 'x'..full, 'x\n\0'}) do
   assert(io.open(path, 'w')):write(data):close()
   assert(#state.read_order('99') == 0)
 end
@@ -32,7 +35,7 @@ LUA
 [[ $(<"$tmp/sentinel") == untouched ]]
 # Force a real rename failure after creating the temporary file.
 mkdir "$state/orbit/directory"
-if perl hypr/state-io.pl write "$state/orbit/directory" sample; then exit 1; fi
+if bash hypr/orbit.sh state-write "$state/orbit/directory" sample; then exit 1; fi
 [[ -d $state/orbit/directory ]] && ! compgen -G "$state/orbit/.orbit-*" >/dev/null || exit 1
 echo 'Exclusive state writes and bounded regular-file reads passed'
 lua tests/test-orbit.lua

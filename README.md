@@ -31,7 +31,7 @@ Orbit leaves your Hyprland configuration files alone. Enabling the plugin
 restores saved Orbit layouts. Other workspaces keep their current layout.
 
 Tested with **Omarchy 4.6.2-1 and Hyprland 0.57.2**. Requires the Omarchy
-shell, Hyprland with Lua layout support, Bash, jq, Lua, Perl and `flock` from
+shell, Hyprland with Lua layout support, Bash, GNU coreutils, jq, Lua and `flock` from
 util-linux. No separate installer or compiled Hyprland plugin is required.
 
 ## Quick start
@@ -242,9 +242,10 @@ session. [state.lua](hypr/state.lua) saves changes to window order when
 windows enter or leave a workspace or change places. Repeated redraws
 with the same order skip disk writes.
 
-[state-io.pl](hypr/state-io.pl) uses Perl’s core `Fcntl` module to open
-state files without following symbolic links. Orbit ignores nonregular files
-and rejects state larger than 64 KiB, 1,024 lines or 4,096 bytes per line.
+Orbit checks the opened file before reading any state. It skips symbolic
+links and nonregular files. Each file is limited to 64 KiB and 1,024 lines,
+with at most 4,096 bytes per line. Orbit uses GNU coreutils’ `timeout` to
+limit each read or write from Hyprland to 250 milliseconds.
 It writes window order and divider positions to new, private files before
 atomically replacing the saved copies. Keyboard and bar actions lock the
 Orbit state directory itself. Older `actions.lock` files are ignored.

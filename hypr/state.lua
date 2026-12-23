@@ -9,27 +9,46 @@ local function quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 
+-- Bound the shell operation too, including a file changed to a FIFO between
+-- the regular-file check and open. Only cold reads and changed state reach it.
 local dir = assert(debug.getinfo(1, 'S').source:match('^@(.*/)'))
-local helper = 'exec /usr/bin/perl ' .. quote(dir .. 'state-io.pl')
+local helper = 'exec timeout 0.25 bash ' .. quote(dir .. 'orbit.sh')
+local function each_line(data)
+  if data:sub(-1) ~= '\n' then data = data .. '\n' end
+  return data:gmatch('([^\n]*)\n')
+end
+
+local function valid(data)
+  if #data > 65536 or data:find('%z') then return false end
+  local count = 0
+  for line in each_line(data) do
+    count = count + 1
+    if #line > 4096 or count > 1024 then return false end
+  end
+  return true
+end
+
 local function access(action, path, contents)
-  if contents and (#contents > 65536 or contents:find('%z')) then return nil end
-  local cmd = helper .. ' ' .. action .. ' ' .. quote(path)
+  if contents and not valid(contents) then return nil end
+  local cmd = helper .. ' state-' .. action .. ' ' .. quote(path)
   if contents then cmd = cmd .. ' ' .. quote(contents) end
   local pipe = io.popen(cmd, 'r')
   if not pipe then return nil end
-  -- A final NUL distinguishes a complete response from a failed or partial read.
+  -- Hyprland may reap the shell before pclose. Require the completion marker.
   local data = pipe:read(65538)
   pipe:close()
-  if data and data:sub(-1) == '\0' then return data:sub(1, -2) end
+  if not data or data:sub(-1) ~= '\0' then return nil end
+  data = data:sub(1, -2)
+  if valid(data) then return data end
 end
 
-local function read_line(path)
+function State.read_line(path)
   local data = access('read', path)
   if data then return data:match('^[^\n]*') end
 end
 
 local function lines(path)
-  return ((access('read', path) or '') .. '\n'):gmatch('([^\n]*)\n')
+  return each_line(access('read', path) or '')
 end
 
 local function replace(path, contents)
@@ -103,8 +122,8 @@ function State.open(config)
 
   -- Omarchy's toggle and aspect commands reload the Lua module. Read state
   -- once per load and lazily cache each workspace, including fallback choices.
-  local enabled = read_line(toggle) ~= nil
-  local global_pair = ratios[read_line(base .. 'single-window-aspect-choice')]
+  local enabled = State.read_line(toggle) ~= nil
+  local global_pair = ratios[State.read_line(base .. 'single-window-aspect-choice')]
   -- Existing one-line choices and unmarked width files use the empty revision.
   -- A drag writes the revision it started with. Only the matching preset can
   -- use those enabled widths, even if an old drag finishes after a reset.

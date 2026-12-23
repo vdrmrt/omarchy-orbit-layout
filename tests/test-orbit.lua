@@ -207,7 +207,7 @@ end
 load_layout(fixture)
 local failed = workspace('23')
 local function fail_write(command, mode)
-  if command:find(' write ', 1, true) then return nil end
+  if command:find(' state-write ', 1, true) then return nil end
   return open(command, mode)
 end
 io.popen = fail_write
