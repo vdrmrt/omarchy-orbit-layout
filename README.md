@@ -46,6 +46,9 @@ command as your desktop user.
 omarchy plugin add https://github.com/vdrmrt/orbit-layout.git --enable
 ```
 
+At the bar section prompt, press **Enter** to accept `left`. To keep the
+stock workspace widget’s exact position, press **Esc** instead.
+
 Orbit replaces the stock workspace widget and registers the layout and
 shortcuts in the running Hyprland session. It leaves your Hyprland
 configuration files alone. Existing workspaces keep their layout until you

@@ -17,6 +17,7 @@
     "displayName": "Orbit Workspaces",
     "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
     "category": "Compositor",
+    "defaultSection": "left",
     "allowMultiple": false
   },
   "omarchy": {
