@@ -5,31 +5,36 @@ local state = (os.getenv('XDG_STATE_HOME') or ''):match('.+') or (home .. '/.loc
 local base = state .. '/omarchy/'
 local toggle = home .. '/.local/state/omarchy/toggles/hypr/single-window-aspect-ratio.lua'
 
-local function read_line(path)
-  local file = io.open(path, 'r')
-  if not file then return nil end
-  local line = file:read('*l')
-  file:close()
-  return line or ''
+local function quote(value)
+  return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 
--- Keep the last good file intact even if the temporary write or close fails.
+local dir = assert(debug.getinfo(1, 'S').source:match('^@(.*/)'))
+local helper = 'exec /usr/bin/perl ' .. quote(dir .. 'state-io.pl')
+local function access(action, path, contents)
+  if contents and (#contents > 65536 or contents:find('%z')) then return nil end
+  local cmd = helper .. ' ' .. action .. ' ' .. quote(path)
+  if contents then cmd = cmd .. ' ' .. quote(contents) end
+  local pipe = io.popen(cmd, 'r')
+  if not pipe then return nil end
+  -- A final NUL distinguishes a complete response from a failed or partial read.
+  local data = pipe:read(65538)
+  pipe:close()
+  if data and data:sub(-1) == '\0' then return data:sub(1, -2) end
+end
+
+local function read_line(path)
+  local data = access('read', path)
+  if data then return data:match('^[^\n]*') end
+end
+
+local function lines(path)
+  return ((access('read', path) or '') .. '\n'):gmatch('([^\n]*)\n')
+end
+
 local function replace(path, contents)
-  local tmp = path .. '.tmp'
-  local file, err = io.open(tmp, 'w')
-  if file then
-    local wrote, write_error = file:write(contents)
-    local closed, close_error = file:close()
-    if wrote and closed then
-      local renamed
-      renamed, err = os.rename(tmp, path)
-      if renamed then return true end
-    else
-      err = write_error or close_error
-    end
-    os.remove(tmp)
-  end
-  return false, err
+  if access('write', path, contents) then return true end
+  return false, 'atomic replacement failed'
 end
 
 -- Keep only the newest snapshot per file. One timer handles all failures,
@@ -71,13 +76,11 @@ local function order_path(workspace)
 end
 function State.read_order(workspace)
   local path = order_path(workspace)
-  local file = path and io.open(path, 'r')
   local ids = {}
-  if file then
-    for id in file:lines() do
+  if path then
+    for id in lines(path) do
       if id:match('^[%w_:%-]+$') then ids[#ids+1] = id end
     end
-    file:close()
   end
   return ids
 end
@@ -111,12 +114,9 @@ function State.open(config)
     if not cached_ratios[key] then
       local pair
       if key:match('^%d+$') then
-        local file = io.open(base .. 'orbit/aspect/' .. key, 'r')
-        if file then
-          pair = ratios[file:read('*l')]
-          revisions[key] = file:read('*l')
-          file:close()
-        end
+        local next_line = lines(base .. 'orbit/aspect/' .. key)
+        pair = ratios[next_line()]
+        revisions[key] = (next_line() or ''):match('^[%w%-]+$')
       end
       pair = pair or global_pair or ratios[config.aspect_ratios[1]]
       cached_ratios[key] = pair[1] / pair[2]
@@ -129,17 +129,13 @@ function State.open(config)
     if sizes[ws] then return sizes[ws] end
     local values, revision = {}, nil
     for _, kind in ipairs({'widths', 'rows'}) do
-      local f = io.open(size_path(ws, kind), 'r')
-      if f then
-        for line in f:lines() do
-          if kind == 'widths' then
-            revision = line:match('^preset ([%w%-]+)$') or revision
-          end
-          local key, number = line:match('^([%w_]+) ([%d.]+)$')
-          local v = tonumber(number)
-          if v and v > 0 and v < 1 then values[key] = v end
+      for line in lines(size_path(ws, kind)) do
+        if kind == 'widths' then
+          revision = line:match('^preset ([%w%-]+)$') or revision
         end
-        f:close()
+        local key, number = line:match('^([%w_]+) ([%d.]+)$')
+        local v = tonumber(number)
+        if v and v > 0 and v < 1 then values[key] = v end
       end
     end
     if revision ~= revisions[ws] then
@@ -200,10 +196,9 @@ local function tokens(source)
 end
 
 function State.read_mode(path, id)
-  local f = io.open(path, 'r')
-  if not f then return end
-  local t = tokens(f:read('*a'))
-  f:close()
+  local data = access('read', path)
+  if not data then return end
+  local t = tokens(data)
   local result
   for i, token in ipairs(t) do
     if token == 'o' and t[i+1] == '.' and t[i+2] == 'workspace_mode' then

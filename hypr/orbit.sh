@@ -133,14 +133,15 @@ commit() {
   flock -u 9
 }
 
+# Lock the directory itself. No lock file is opened, created or truncated.
+[[ ! -L $state/orbit ]] || exit 1
 if [[ $action == cycle || $action == aspect ]]; then
   trap finish_change EXIT
   mkdir -p "$state/orbit"
-  exec 9>"$state/orbit/actions.lock"
+  exec 9<"$state/orbit"
   flock -x 9
-elif [[ $action == current && -f $state/orbit/actions.lock ]]; then
-  # The bar should never see an uncommitted mode during a failed update.
-  exec 9<"$state/orbit/actions.lock"
+elif [[ $action == current && -d $state/orbit ]]; then
+  exec 9<"$state/orbit"
   flock -s 9
 fi
 
@@ -188,15 +189,16 @@ aspect() {
     failure='Orbit is not active on this workspace. The aspect setting was left unchanged.'
     return 1
   fi
-  value=$(cat "$choice" 2>/dev/null || true)
+  value=$(perl "$dir/state-io.pl" first "$choice" || true)
   if [[ $current == lua:orbit ]]; then
     if [[ ! -f $toggle ]]; then
       omarchy-notification-send 'Enable the single-window aspect toggle first (Super + Ctrl + Backspace).'
       return
     fi
     label="Orbit workspace $id"
+    [[ ! -L $state/orbit/aspect ]] || return 1
     choice="$state/orbit/aspect/$id"
-    if [[ -s $choice ]]; then value=$(head -n 1 "$choice"); fi
+    if [[ -e $choice ]]; then value=$(perl "$dir/state-io.pl" first "$choice"); fi
   fi
   next=$(lua - "$dir/geometry.lua" "$value" <<'LUA'
 local ratios = dofile(arg[1]).aspect_ratios

@@ -7,6 +7,34 @@ export HOME=$tmp XDG_STATE_HOME=$tmp/.local/state HYPRLAND_INSTANCE_SIGNATURE=te
 state=$XDG_STATE_HOME/omarchy
 mkdir -p "$state/orbit/aspect" "$state/toggles/hypr"
 luac -p hypr/shortcuts.lua
+# The old temporary and lock names must never redirect writes.
+printf 'untouched\n' > "$tmp/sentinel"
+ln -s "$tmp/sentinel" "$state/orbit/test-99.order.tmp"
+ln -s "$tmp/sentinel" "$state/orbit/actions.lock"
+ln -s "$tmp/sentinel" "$state/orbit/test-99.order"
+mkfifo "$state/orbit/test-98.order" "$state/orbit/98.widths" "$state/orbit/aspect/98"
+timeout 5 lua - <<'LUA'
+local state = dofile('hypr/state.lua')
+local path = os.getenv('XDG_STATE_HOME') .. '/omarchy/orbit/test-99.order'
+assert(#state.read_order('99') == 0)
+state.save_order('99', {'a', 'b'})
+assert(table.concat(state.read_order('99')) == 'ab')
+assert(#state.read_order('98') == 0)
+local store = state.open(dofile('hypr/geometry.lua'))
+store.center_ratio('98')
+assert(not next(store.sizes('98')))
+for _,data in ipairs({'x\n' .. ('y'):rep(4097), ('x\n'):rep(1025), ('x'):rep(1024)..('\n'..('y'):rep(1024)):rep(63), 'x\n\0'}) do
+  assert(io.open(path, 'w')):write(data):close()
+  assert(#state.read_order('99') == 0)
+end
+LUA
+[[ ! -L $state/orbit/test-99.order && -L $state/orbit/test-99.order.tmp ]]
+[[ $(<"$tmp/sentinel") == untouched ]]
+# Force a real rename failure after creating the temporary file.
+mkdir "$state/orbit/directory"
+if perl hypr/state-io.pl write "$state/orbit/directory" sample; then exit 1; fi
+[[ -d $state/orbit/directory ]] && ! compgen -G "$state/orbit/.orbit-*" >/dev/null || exit 1
+echo 'Exclusive state writes and bounded regular-file reads passed'
 lua tests/test-orbit.lua
 mkdir -p "$HOME/.config/omarchy/plugins"
 ln -s "$PWD" "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit"
@@ -190,7 +218,7 @@ cmp "$tmp/aspect" "$state/orbit/aspect/1"
 # Test a real lock wait with a focus change and a second workspace.
 echo 11 > "$tmp/active"
 rm "$tmp/captured"
-exec 8>"$state/orbit/actions.lock"
+exec 8<"$state/orbit"
 flock -x 8
 hypr/orbit.sh cycle 8>&- & queued=$!
 for _ in {1..100}; do [[ -e $tmp/captured ]] && break; sleep .02; done
@@ -198,6 +226,7 @@ echo 1 > "$tmp/active"
 flock -u 8
 wait "$queued"
 [[ $(hypr/orbit.sh current 11) == floating ]]
+[[ -L $state/orbit/actions.lock && $(<"$tmp/sentinel") == untouched ]]
 cmp "$tmp/mode" "$state/workspace-layouts/1.lua"
 hypr/orbit.sh --workspace 11 cycle
 [[ $(hypr/orbit.sh current 11) == scrolling ]]

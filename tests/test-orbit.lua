@@ -183,10 +183,10 @@ local toggle = state..'toggles/hypr/single-window-aspect-ratio.lua'
 assert(io.open(toggle,'w')):close()
 load_layout(fixture)
 local warm = workspace('22')
-local open = io.open
-io.open=function() error('unexpected state read during recalculate') end
+local open = io.popen
+io.popen=function() error('unexpected state read during recalculate') end
 for i=1,100 do layout.recalculate(warm) end
-io.open=open
+io.popen=open
 os.remove(toggle)
 
 -- An atomic replacement failure leaves the last good split in place.
@@ -206,18 +206,21 @@ local function tick(expected)
 end
 load_layout(fixture)
 local failed = workspace('23')
-local rename = os.rename
-os.rename = function() return nil, 'simulated rename failure' end
+local function fail_write(command, mode)
+  if command:find(' write ', 1, true) then return nil end
+  return open(command, mode)
+end
+io.popen = fail_write
 move(failed,2420,240,40,0)
 move(failed,2460,240,40,0)
 local returning = table.remove(failed.targets, 2)
 layout.recalculate(failed)
 table.insert(failed.targets, returning)
 layout.recalculate(failed)
-assert(notified==1 and not io.open(state..'orbit/23.widths.tmp'))
+assert(notified==1)
 assert(table.concat(State.read_order('23'), ',') == '1,2,3,4,5,6,7')
 for _, delay in ipairs({1000,2000,4000,8000,16000,30000}) do tick(delay) end
-os.rename = rename
+io.popen = open
 tick(30000)
 assert(not retry and notified==1)
 assert(table.concat(State.read_order('23'), ',') == '1,3,4,5,6,7,2')
@@ -225,9 +228,9 @@ load_layout(fixture)
 layout.recalculate(failed)
 near(failed.targets[1].box.x, 2500)
 -- A newer successful write must also invalidate any pending snapshot.
-os.rename = function() return nil, 'second failure' end
+io.popen = fail_write
 State.save_order('23', {'old'})
-os.rename = rename
+io.popen = open
 State.save_order('23', {'new'})
 tick(1000)
 assert(not retry and State.read_order('23')[1] == 'new')
