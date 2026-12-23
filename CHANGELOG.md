@@ -5,7 +5,8 @@
 - Enable the workspace widget, Lua layout and shortcuts together through Omarchy Plugins.
 - Restore Orbit after Hyprland reloads without editing personal configuration files.
 - Restore configured shortcuts on disable or removal and retain workspace preferences.
-- Use the plugin ID `io.github.vdrmrt.orbit`.
+- Show **Orbit Layout** in Omarchy Plugins and keep the ID `io.github.vdrmrt.orbit`.
+- Default the bar placement prompt to the left section. Press Esc to keep the stock widget’s position.
 - Check that Orbit is registered before cycling into it.
 - Retry failed saves of window order and divider positions while Hyprland is running.
 - Clean up inactive session order files older than seven days.

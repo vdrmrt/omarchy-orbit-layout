@@ -1,14 +1,52 @@
-# Orbit
+# Orbit Layout
 
-Orbit is a centered tiling layout for Omarchy and Hyprland. It’s especially
-useful on **widescreen and ultrawide monitors**. Keep your editor directly
-in front of you at a comfortable reading width, with documentation on the
-left and a terminal on the right. Drag either divider to resize that side
-without moving the opposite one.
+Orbit is a centered tiling layout for Omarchy and Hyprland. It keeps your
+main window in front of you on **widescreen and ultrawide monitors**.
+Open an editor first, then documentation and a terminal. The documentation
+opens on the left and the terminal on the right. Drag a divider to resize one side while the
+other stays put.
 
 ![Orbit on an ultrawide desktop with two stacked center windows and two windows on each side](preview.webp)
 
-[Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
+[Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Update or uninstall](#update-or-uninstall) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
+
+## Install
+
+Install **Orbit Layout** from a terminal as your desktop user. The plugin
+runs inside the Omarchy shell and registers its layout and shortcuts in
+Hyprland. Review the repository before accepting the trust prompt.
+
+```bash
+omarchy plugin add https://github.com/vdrmrt/omarchy-orbit-layout.git --enable
+```
+
+When Omarchy asks where to place Orbit on the bar, choose one of these options.
+
+- Press **Enter** to accept the default left section.
+- Press **Esc** to replace the stock Workspaces widget in its exact position.
+  If that widget is absent, Orbit uses the left section.
+- Select another section to move the widget there.
+
+Orbit leaves your Hyprland configuration files alone. Enabling the plugin
+restores saved Orbit layouts. Other workspaces keep their current layout.
+
+Tested with **Omarchy 4.6.2-1 and Hyprland 0.57.2**. Requires the Omarchy
+shell, Hyprland with Lua layout support, Bash, jq, Lua and `flock` from
+util-linux. No separate installer or compiled Hyprland plugin is required.
+
+## Quick start
+
+If you use custom Lua rules in Omarchy’s saved layout file for this
+workspace, cycling layouts replaces that file. Orbit first backs it up
+and shows the backup path in a notification. See [Recovery](#recovery).
+
+1. On an empty numbered workspace using Dwindle, press **Super + Alt + L** once.
+   The active workspace indicator changes to **◉**. From any other layout,
+   press **Super + L** until you see it.
+2. Open three tiled windows. Drag the divider to the left of the center
+   window. The right column should keep its width.
+3. Open three more windows. Focus the bottom center window and press
+   **Super + Shift + ↑** to swap it with the top center window.
 
 ## How windows fill the screen
 
@@ -37,41 +75,6 @@ With it disabled, a lone window fills the available area. The second window
 opens on the left, leaving space on the right for the third. Windows six
 and up share the lower third of the center column, stacked vertically.
 
-## Install
-
-Install and enable **Orbit Workspaces** in Omarchy Plugins, or run this
-command as your desktop user.
-
-```bash
-omarchy plugin add https://github.com/vdrmrt/orbit-layout.git --enable
-```
-
-At the bar section prompt, press **Enter** to accept `left`. To keep the
-stock workspace widget’s exact position, press **Esc** instead.
-
-Orbit replaces the stock workspace widget and registers the layout and
-shortcuts in the running Hyprland session. It leaves your Hyprland
-configuration files alone. Existing workspaces keep their layout until you
-switch them to Orbit. Previously saved Orbit workspaces resume automatically.
-
-Tested with **Omarchy 4.6.2-1 and Hyprland 0.57.2**. Requires the Omarchy
-shell, Hyprland with Lua layout support, Bash, jq, Lua and `flock` from
-util-linux. No separate installer or compiled Hyprland plugin is required.
-
-## Quick start
-
-1. On a numbered workspace using Dwindle, press **Super + Alt + L** once.
-   The active workspace indicator changes to **◉**. From any other layout,
-   press **Super + L** until you see it.
-2. Open three tiled windows. Drag the divider to the left of the center
-   window. The right column should keep its width.
-3. Open three more windows. Focus the bottom center window and press
-   **Super + Shift + ↑** to swap it with the top center window.
-
-If the workspace uses custom Lua rules, cycling replaces those rules.
-Orbit saves a verified copy first and shows its path in a notification.
-See [Recovery](#recovery).
-
 ## Controls
 
 **Super** is the Windows-logo key.
@@ -84,7 +87,7 @@ See [Recovery](#recovery).
 | Left-drag a vertical divider | Move one side of the center column independently |
 | Left-drag a horizontal divider | Resize the two adjacent windows in that column |
 | Super + Ctrl + Backspace | Toggle Omarchy's aspect setting across all workspaces |
-| Super + Ctrl + Shift + Backspace | Cycle 1:1 → 4:3 → 3:2 → 16:9 → 1:1 |
+| Super + Ctrl + Shift + Backspace | Cycle 1:1 → 4:3 → 3:2 → 16:9 → 1:1 on this Orbit workspace |
 
 **Swapping.** When two windows share the requested edge, Orbit prefers
 the greatest overlap, then the closest midpoint. At the outer edge, the
@@ -95,8 +98,8 @@ on release for each numbered workspace. Row heights are remembered per
 column and stack size. Widths are stored separately for aspect mode on
 and off. A lone window has no shared divider.
 
-**Resetting the width.** Enable the aspect setting, then cycle the preset
-on the Orbit workspace. Cycle back to the original ratio if desired.
+**Resetting the width.** With aspect mode on, press **Super + Ctrl + Shift + Backspace** to apply the next preset to the center column or lone window.
+Keep pressing to return to the original ratio.
 This recenters the column and preserves row heights and the widths saved
 with aspect mode off. Outside Orbit, the shortcut changes the global
 preset. Orbit workspaces without a saved choice inherit that global value.
@@ -146,9 +149,10 @@ uninstaller before adding Orbit through the manager. Keep your backups.
 
 ## Troubleshooting
 
-Run these checks from the project directory.
+Run these checks from the installed plugin directory.
 
 ```bash
+cd "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit"
 hyprctl configerrors
 omarchy-shell io.github.vdrmrt.orbit status
 bash hypr/orbit.sh current
@@ -173,7 +177,7 @@ Find the backups with these commands.
 
 ```bash
 state="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy"
-ls -lt "$state/orbit/backups"
+ls -ltR "$state/orbit/backups"
 ```
 
 - **Custom workspace rules.** Find the file named in the notification
@@ -208,6 +212,10 @@ After a manual reset or restore, run `hyprctl reload` and
 run `omarchy restart shell` once the configuration is clean.
 
 ## Development and compatibility
+
+The repository is named `omarchy-orbit-layout`. The plugin ID is
+`io.github.vdrmrt.orbit` and the Hyprland layout is `lua:orbit`.
+Use the plugin ID for Omarchy commands and the installed directory name.
 
 The layout runs in Hyprland's Lua process. [Workspaces.qml](Workspaces.qml)
 inherits Omarchy's widget from `/usr/share/omarchy/shell/plugins/bar/widgets`.

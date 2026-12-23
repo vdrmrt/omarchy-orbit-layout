@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "io.github.vdrmrt.orbit",
-  "name": "Orbit Workspaces",
+  "name": "Orbit Layout",
   "version": "1.0.0",
   "author": "vdrmrt",
   "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
@@ -14,7 +14,7 @@
     "service": "Service.qml"
   },
   "barWidget": {
-    "displayName": "Orbit Workspaces",
+    "displayName": "Orbit Layout",
     "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
     "category": "Compositor",
     "defaultSection": "left",
