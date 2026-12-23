@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.vdrmrt.orbit",
   "name": "Orbit Layout",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "vdrmrt",
   "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
   "kinds": [

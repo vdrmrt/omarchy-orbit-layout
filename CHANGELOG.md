@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
 - Batch initial state reads and move file writes out of layout callbacks.
 - Keep the global aspect preset unchanged when workspace rules cannot be read.
