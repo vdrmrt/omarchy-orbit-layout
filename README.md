@@ -1,10 +1,10 @@
 # Orbit Layout
 
-Orbit is a centered tiling layout for Omarchy and Hyprland. It keeps your
-main window in front of you on **widescreen and ultrawide monitors**.
-Open an editor first, then documentation and a terminal. The documentation
-opens on the left and the terminal on the right. Drag a divider to resize one side while the
-other stays put.
+**Stop working in the corner of your widescreen.** Orbit Layout puts your most important window exactly where it belongs — right in front of you. Widen your center window with a single shortcut, independently resize either side, and let new windows naturally arrange themselves around your workspace.
+
+Keep your editor in focus, your documentation within reach and your terminal close by. Designed for **widescreen and ultrawide monitors**, Orbit gives you more room to work with less window management.
+
+**No configuration required. Just install, enable and start using.**
 
 ![Orbit on an ultrawide desktop with two stacked center windows and two windows on each side](preview.webp)
 

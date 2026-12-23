@@ -4,7 +4,7 @@
   "name": "Orbit Layout",
   "version": "1.0.1",
   "author": "vdrmrt",
-  "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
+  "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
   "kinds": [
     "bar-widget",
     "service"
@@ -15,7 +15,7 @@
   },
   "barWidget": {
     "displayName": "Orbit Layout",
-    "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
+    "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
     "category": "Compositor",
     "defaultSection": "left",
     "allowMultiple": false
