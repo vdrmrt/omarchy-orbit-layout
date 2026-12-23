@@ -16,29 +16,40 @@ mkfifo "$state/orbit/test-98.order" "$state/orbit/98.widths" "$state/orbit/aspec
 timeout 5 lua - <<'LUA'
 local state = dofile('hypr/state.lua')
 local path = os.getenv('XDG_STATE_HOME') .. '/omarchy/orbit/test-99.order'
-assert(#state.read_order('99') == 0)
-state.save_order('99', {'a', 'b'})
-assert(table.concat(state.read_order('99')) == 'ab')
-assert(#state.read_order('98') == 0)
 local store = state.open(dofile('hypr/geometry.lua'))
+assert(#store.read_order('99') == 0)
+assert(#store.read_order('98') == 0)
 store.center_ratio('98')
 assert(not next(store.sizes('98')))
+assert(os.remove(path))
 local full = (('x'):rep(63)..'\n'):rep(1024)
 assert(io.open(path, 'w')):write(full):close()
-assert(#state.read_order('99') == 1024)
+assert(#store.read_order('99') == 1024)
 for _,data in ipairs({'x\n' .. ('y'):rep(4097), ('x\n'):rep(1025), 'x'..full, 'x\n\0'}) do
   assert(io.open(path, 'w')):write(data):close()
-  assert(#state.read_order('99') == 0)
+  assert(#store.read_order('99') == 0)
 end
 LUA
 [[ ! -L $state/orbit/test-99.order && -L $state/orbit/test-99.order.tmp ]]
 [[ $(<"$tmp/sentinel") == untouched ]]
-# Force a real rename failure after creating the temporary file.
-mkdir "$state/orbit/directory"
-if bash hypr/orbit.sh state-write "$state/orbit/directory" sample; then exit 1; fi
-[[ -d $state/orbit/directory ]] && ! compgen -G "$state/orbit/.orbit-*" >/dev/null || exit 1
+# Check the actual shell worker stages a private file and always cleans up.
+mkdir "$state/orbit/.orbit-Test"
+cat > "$tmp/hyprctl" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == eval && $2 =~ [.]orbit-[[:alnum:]]+ ]]
+file=${BASH_REMATCH[0]}/data
+[[ -f $file && ! -L $file && $(<"$file") == sample ]]
+touch "$HOME/worker-ran"
+STUB
+chmod +x "$tmp/hyprctl"
+PATH="$tmp:$PATH" bash hypr/orbit.sh state-write 123 "$state/orbit" sample
+[[ -e $tmp/worker-ran ]]
+[[ $(find "$state/orbit" -name '.orbit-*' -printf '%f') == .orbit-Test ]]
 echo 'Exclusive state writes and bounded regular-file reads passed'
+ln -sf "$tmp/sentinel" "$state/orbit/test-99.order"
 lua tests/test-orbit.lua
+[[ ! -L $state/orbit/test-99.order && $(<"$tmp/sentinel") == untouched ]]
 mkdir -p "$HOME/.config/omarchy/plugins"
 ln -s "$PWD" "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit"
 lua tests/test-runtime.lua
@@ -194,6 +205,21 @@ cmp "$tmp/aspect" "$state/orbit/aspect/1"
 # The widget must reflect the actual layout while activation is pending.
 echo dwindle > "$tmp/live"
 [[ $(hypr/orbit.sh current 1) == dwindle ]]
+# If a persisted Orbit rule cannot be read, never fall back to a global edit.
+cp "$state/single-window-aspect-choice" "$tmp/before-aspect"
+cp "$rule" "$tmp/before-rule"
+printf -- '--%04100d\n' 0 >> "$rule"
+if hypr/orbit.sh aspect; then exit 1; fi
+cmp "$tmp/before-aspect" "$state/single-window-aspect-choice"
+mv "$rule" "$state/workspace-layouts/default.lua"
+if hypr/orbit.sh aspect; then exit 1; fi
+cmp "$tmp/before-aspect" "$state/single-window-aspect-choice"
+rm "$state/workspace-layouts/default.lua"
+echo 'o.workspace_mode({workspace=1, mode=computed_mode})' > "$rule"
+if hypr/orbit.sh aspect; then exit 1; fi
+cmp "$tmp/before-aspect" "$state/single-window-aspect-choice"
+cp "$tmp/before-rule" "$rule"
+echo 'Unreadable workspace and default rules leave the global preset alone'
 cp "$state/single-window-aspect-choice" "$tmp/global"
 if hypr/orbit.sh aspect; then exit 1; fi
 cmp "$tmp/global" "$state/single-window-aspect-choice"

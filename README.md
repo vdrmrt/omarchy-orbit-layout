@@ -228,6 +228,8 @@ uses the live tiled layout for open workspaces and preserves Omarchy's
 floating override. A failed activation triggers one clean retry and a
 final cleanup reload if the retry fails. Orbit only commits an aspect
 change after the new session registers its layout and shortcuts.
+If a saved workspace rule cannot be read or its mode cannot be determined,
+Orbit leaves the global aspect preset unchanged.
 
 Keyboard and bar actions capture their workspace before waiting on a shared
 lock. Aspect changes check Hyprland errors before and after reload. Orbit
@@ -244,15 +246,19 @@ with the same order skip disk writes.
 
 Orbit checks the opened file before reading any state. It skips symbolic
 links and nonregular files. Each file is limited to 64 KiB and 1,024 lines,
-with at most 4,096 bytes per line. Orbit uses GNU coreutils’ `timeout` to
-limit each read or write from Hyprland to 250 milliseconds.
-It writes window order and divider positions to new, private files before
-atomically replacing the saved copies. Keyboard and bar actions lock the
-Orbit state directory itself. Older `actions.lock` files are ignored.
+with at most 4,096 bytes per line. Orbit reads global settings together on
+activation and each workspace’s files together on first use. Each batch
+has a 250 ms timeout.
 
-If a write fails, Orbit keeps the latest window order or divider positions
-in memory and retries after one second. The delay doubles up to 30 seconds.
-Reloading or exiting Hyprland clears unsaved changes.
+Orbit stages window order and divider changes in private files in the
+background. Hyprland commits only the latest snapshot for each file.
+Keyboard and bar actions lock the Orbit state directory itself. Older
+`actions.lock` files are ignored.
+
+Failed saves retry after one second. The delay doubles up to 30 seconds.
+Invalid or oversized snapshots stay in memory without retries. A later
+valid change resumes saving. Reloading or exiting Hyprland discards
+changes that have not yet been committed.
 
 At startup and once a day, Orbit checks for session order files older
 than seven days. It only removes files from inactive sessions and skips

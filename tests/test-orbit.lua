@@ -19,6 +19,20 @@ hl = {
   get_monitor_at_cursor=function() return {active_workspace=active} end,
   get_workspace_windows=function() return {} end,
   layout = { register = function(name, impl) assert(name == 'orbit'); layout = impl end } }
+-- Simulate delivery of a worker callback without launching Hyprland.
+local stage = os.getenv('XDG_STATE_HOME')..'/omarchy/orbit/.orbit-Test/data'
+local function deliver(cmd)
+  local ticket, data = cmd:match(" state%-write (%d+) '[^']+' '(.*)'$")
+  assert(ticket and data, cmd)
+  assert(io.open(stage, 'w')):write(data):close()
+  State.commit(ticket, '.orbit-Test')
+  os.remove(stage)
+end
+hl.exec_cmd = deliver
+hl.timer = function() end
+local reader = State.open(fixture)
+State.save_order('99', {'a', 'b'})
+assert(table.concat(reader.read_order('99')) == 'ab')
 local function placement(options)
   load_layout(options)
   local first_extra = 2 + 2 * options.side_windows
@@ -169,21 +183,26 @@ local returning = table.remove(windows, 2)
 layout.recalculate(moved)
 table.insert(windows, returning)
 layout.recalculate(moved)
-assert(table.concat(State.read_order('24'), ',') == '1,3,4,5,6,7,2')
+assert(table.concat(reader.read_order('24'), ',') == '1,3,4,5,6,7,2')
 load_layout(fixture)
 layout.recalculate(moved)
 near(windows[1].box.x, 2420)
 windows[2].window.stable_id = 99
 layout.recalculate(moved)
-assert(table.concat(State.read_order('24'), ',') == '1,4,5,6,7,2,99')
+assert(table.concat(reader.read_order('24'), ',') == '1,4,5,6,7,2,99')
 print('Window order after moving between workspaces passed')
 
 -- Once enabled, the aspect preset must be read only on first placement.
 local toggle = state..'toggles/hypr/single-window-aspect-ratio.lua'
 assert(io.open(toggle,'w')):close()
+local open, reads = io.popen, 0
+io.popen = function(...)
+  reads = reads + 1
+  return open(...)
+end
 load_layout(fixture)
 local warm = workspace('22')
-local open = io.popen
+assert(reads == 2, 'expected one global and one workspace state read')
 io.popen=function() error('unexpected state read during recalculate') end
 for i=1,100 do layout.recalculate(warm) end
 io.popen=open
@@ -193,47 +212,63 @@ os.remove(toggle)
 local notified = 0
 hl.dsp={exec_cmd=function(cmd) return cmd end}
 hl.dispatch=function() notified=notified+1 end
-local retry
-hl.timer = function(callback, opts)
-  assert(not retry and opts.type == 'oneshot')
-  retry = {run=callback, delay=opts.timeout}
-end
-local function tick(expected)
-  assert(retry and retry.delay == expected)
-  local run = retry.run
-  retry = nil
-  run()
-end
 load_layout(fixture)
 local failed = workspace('23')
-local function fail_write(command, mode)
-  if command:find(' state-write ', 1, true) then return nil end
-  return open(command, mode)
+local timers, commands = {}, {}
+hl.timer = function(callback, opts)
+  assert(opts.type == 'oneshot')
+  table.insert(timers, {run=callback, delay=opts.timeout})
 end
-io.popen = fail_write
+hl.exec_cmd = function(command) table.insert(commands, command) end
+local function tick(expected)
+  local current = timers
+  timers = {}
+  for _,timer in ipairs(current) do
+    assert(timer.delay == expected)
+    timer.run()
+  end
+end
 move(failed,2420,240,40,0)
 move(failed,2460,240,40,0)
 local returning = table.remove(failed.targets, 2)
 layout.recalculate(failed)
 table.insert(failed.targets, returning)
 layout.recalculate(failed)
+assert(#commands==2 and #timers==2 and notified==0)
+assert(table.concat(reader.read_order('23'), ',') == '1,2,3,4,5,6,7')
+for _, delay in ipairs({1000,2000,4000,8000,16000,30000}) do
+  assert(#timers==2)
+  tick(delay)
+end
 assert(notified==1)
-assert(table.concat(State.read_order('23'), ',') == '1,2,3,4,5,6,7')
-for _, delay in ipairs({1000,2000,4000,8000,16000,30000}) do tick(delay) end
-io.popen = open
+for i=#commands,1,-1 do deliver(commands[i]) end
 tick(30000)
-assert(not retry and notified==1)
-assert(table.concat(State.read_order('23'), ',') == '1,3,4,5,6,7,2')
+assert(#timers==0)
+assert(table.concat(reader.read_order('23'), ',') == '1,3,4,5,6,7,2')
 load_layout(fixture)
 layout.recalculate(failed)
 near(failed.targets[1].box.x, 2500)
--- A newer successful write must also invalidate any pending snapshot.
-io.popen = fail_write
+
+-- Only the newest snapshot can commit. Invalid data cancels any older
+-- worker without arming another retry, and a valid later save still works.
+commands = {}
 State.save_order('23', {'old'})
-io.popen = open
 State.save_order('23', {'new'})
+assert(#commands==1)
+deliver(commands[1])
+assert(#commands==2 and reader.read_order('23')[1]=='1')
+deliver(commands[2])
+assert(reader.read_order('23')[1]=='new')
+State.save_order('23', {'obsolete'})
+State.save_order('23', {('x'):rep(4097)})
+deliver(commands[3])
 tick(1000)
-assert(not retry and State.read_order('23')[1] == 'new')
+assert(#commands==3 and #timers==0 and notified==2)
+assert(reader.read_order('23')[1]=='new')
+hl.exec_cmd = deliver
+hl.timer = function() end
+State.save_order('23', {'valid'})
+assert(reader.read_order('23')[1]=='valid')
 print('Window history, staged reload, cache and persistence retry passed')
 
 -- A portrait display used to favor the opposite side over the center.

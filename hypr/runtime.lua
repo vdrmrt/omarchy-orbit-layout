@@ -15,6 +15,7 @@ local State = dofile(dir .. "state.lua")
 local layout = assert(loadfile(dir .. "geometry.lua"))
 local bindings = assert(loadfile(dir .. "shortcuts.lua"))
 o.orbit_started = true
+o.orbit_commit = State.commit
 local apply_aspect = layout(nil, State)
 apply_aspect()
 bindings()

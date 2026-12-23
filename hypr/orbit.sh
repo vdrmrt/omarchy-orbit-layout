@@ -3,27 +3,37 @@ set -euo pipefail
 
 # Lua's standard file API cannot check a descriptor's type or request
 # exclusive creation. Keep these operations in the existing shell helper.
-if [[ ${1:-} == state-read || ${1:-} == state-write ]]; then
-  parent=${2%/*}
-  name=${2##*/}
-  [[ -n $name && ! -L $parent && -d $parent ]]
+if [[ ${1:-} == state-read ]]; then
+  shift
+  export LC_ALL=C
+  # Return one NUL-terminated record per path. An empty record means
+  # unavailable, while '+' alone represents an existing empty file.
+  for path in "$@"; do
+    if [[ ! -L ${path%/*} && ! -L $path && -f $path ]] &&
+       exec 3<"$path" && [[ -f /proc/self/fd/3 && ! -L $path && $path -ef /proc/self/fd/3 ]]; then
+      # read succeeds only on a NUL or hitting the limit. Accept EOF only.
+      status=0
+      IFS= read -r -d '' -n 65537 data <&3 || status=$?
+      exec 3<&-
+      if (( status == 1 )); then printf '+%s' "$data"; fi
+    fi
+    printf '\0'
+  done
+  exit 0
+fi
+
+if [[ ${1:-} == state-write ]]; then
+  # Only the current Lua generation can commit a staged snapshot. The
+  # callback receives a numeric ticket and a generated name, never file data.
+  [[ $2 =~ ^[0-9]+$ && ! -L $3 && -d $3 ]]
   unset CDPATH
-  cd -P -- "$parent"
-  if [[ $1 == state-read ]]; then
-    [[ ! -L $name && -f $name ]]
-    exec 3<"$name"
-    # Check the actual opened file and read from that same descriptor.
-    [[ -f /proc/self/fd/3 && ! -L $name && $name -ef /proc/self/fd/3 ]]
-    head -c 65537 <&3
-  else
-    umask 077
-    tmp=$(mktemp -d .orbit-XXXXXXXXXX)
-    trap 'rm -f -- "$tmp/data"; rm -d -- "$tmp"' EXIT
-    set -C
-    printf '%s' "$3" >"$tmp/data"
-    mv -fT -- "$tmp/data" "$name"
-  fi
-  printf '\0'
+  cd -P -- "$3"
+  umask 077
+  tmp=$(mktemp -d .orbit-XXXXXXXXXX)
+  trap 'rm -f -- "$tmp/data"; rm -d -- "$tmp"' EXIT
+  set -C
+  printf '%s' "$4" >"$tmp/data"
+  hyprctl eval "if o.orbit_commit then o.orbit_commit('$2', '$tmp') end" >/dev/null
   exit 0
 fi
 
@@ -179,17 +189,32 @@ tiled=$(live_layout)
 mode_file="$layouts/$id.lua"
 # Hyprland reports the underlying tiled layout even in floating mode.
 read_mode() {
-  lua - "$dir/state.lua" "$layouts/$1.lua" "$1" <<'LUA'
-local mode = dofile(arg[1]).read_mode(arg[2], arg[3])
+  lua - "$dir/state.lua" "$layouts/$1.lua" "$1" "$action" <<'LUA'
+local mode, err = dofile(arg[1]).read_mode(arg[2], arg[3])
+if err or (arg[4] == 'aspect' and not mode) then os.exit(1) end
 if mode then print(mode) end
 LUA
 }
 
 current=
 default=
-if [[ -f $mode_file ]]; then current=$(read_mode "$id"); fi
-if [[ -f $layouts/default.lua && ( -z $current || $action == cycle ) ]]; then
-  default=$(read_mode default)
+# An absent rule can inherit the default. A failed read must never make
+# an aspect shortcut intended for Orbit change the global preset.
+if [[ $action == aspect && -d $layouts && ! -x $layouts ]]; then
+  failure='Cannot access saved workspace layouts. The aspect setting was left unchanged.'
+  exit 1
+fi
+if [[ -e $mode_file || -L $mode_file ]]; then
+  if ! current=$(read_mode "$id") && [[ $action != current ]]; then
+    failure="Could not read the layout for workspace $id. No changes made."
+    exit 1
+  fi
+fi
+if [[ ( -e $layouts/default.lua || -L $layouts/default.lua ) && ( -z $current || $action == cycle ) ]]; then
+  if ! default=$(read_mode default) && [[ $action != current ]]; then
+    failure='Could not read the default workspace layout. No changes made.'
+    exit 1
+  fi
 fi
 current=${current:-${default:-${tiled:-dwindle}}}
 # Use saved state for closed workspaces and for floating, which Hyprland
@@ -223,7 +248,7 @@ aspect() {
     failure='Orbit is not active on this workspace. The aspect setting was left unchanged.'
     return 1
   fi
-  value=$(read_preset "$choice" || true)
+  value=
   if [[ $current == lua:orbit ]]; then
     if [[ ! -f $toggle ]]; then
       omarchy-notification-send 'Enable the single-window aspect toggle first (Super + Ctrl + Backspace).'
@@ -232,7 +257,11 @@ aspect() {
     label="Orbit workspace $id"
     [[ ! -L $state/orbit/aspect ]] || return 1
     choice="$state/orbit/aspect/$id"
-    if [[ -e $choice ]]; then value=$(read_preset "$choice"); fi
+  fi
+  if [[ -e $choice || -L $choice ]]; then
+    value=$(read_preset "$choice")
+  elif [[ -e $state/single-window-aspect-choice ]]; then
+    value=$(read_preset "$state/single-window-aspect-choice")
   fi
   next=$(lua - "$dir/geometry.lua" "$value" <<'LUA'
 local ratios = dofile(arg[1]).aspect_ratios

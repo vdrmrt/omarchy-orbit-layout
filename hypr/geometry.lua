@@ -50,7 +50,7 @@ local function ordered_targets(ctx)
     end
   end
   if not workspace then return ctx.targets end
-  local previous = workspace_orders[workspace] or State.read_order(workspace)
+  local previous = workspace_orders[workspace] or store.read_order(workspace)
   local by_id, present = {}, {}
   for _, target in ipairs(ctx.targets) do by_id[target_id(target)] = target end
   -- Hyprland can rebuild the target list in stages on reload. Retain

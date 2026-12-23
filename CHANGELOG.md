@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## Unreleased
+
+- Batch initial state reads and move file writes out of layout callbacks.
+- Keep the global aspect preset unchanged when workspace rules cannot be read.
+- Stop retrying invalid or oversized snapshots and resume on the next valid change.
+
+## 1.0.0
 
 - Enable the workspace widget, Lua layout and shortcuts together through Omarchy Plugins.
 - Restore Orbit after Hyprland reloads without editing personal configuration files.

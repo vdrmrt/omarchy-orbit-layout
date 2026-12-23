@@ -10,9 +10,9 @@ local function quote(value)
 end
 
 -- Bound the shell operation too, including a file changed to a FIFO between
--- the regular-file check and open. Only cold reads and changed state reach it.
+-- the regular-file check and open. Only cold reads wait for a reply.
 local dir = assert(debug.getinfo(1, 'S').source:match('^@(.*/)'))
-local helper = 'exec timeout 0.25 bash ' .. quote(dir .. 'orbit.sh')
+local helper = quote(dir .. 'orbit.sh')
 local function each_line(data)
   if data:sub(-1) ~= '\n' then data = data .. '\n' end
   return data:gmatch('([^\n]*)\n')
@@ -28,63 +28,91 @@ local function valid(data)
   return true
 end
 
-local function access(action, path, contents)
-  if contents and not valid(contents) then return nil end
-  local cmd = helper .. ' state-' .. action .. ' ' .. quote(path)
-  if contents then cmd = cmd .. ' ' .. quote(contents) end
+-- Read related files in one bounded process. A missing or malformed file
+-- never shifts the following records. Ignore incomplete batches on timeout.
+local function read_files(...)
+  local paths = {...}
+  local cmd = 'exec timeout 0.25 bash ' .. helper .. ' state-read'
+  for _, path in ipairs(paths) do cmd = cmd .. ' ' .. quote(path) end
   local pipe = io.popen(cmd, 'r')
-  if not pipe then return nil end
-  -- Hyprland may reap the shell before pclose. Require the completion marker.
-  local data = pipe:read(65538)
+  if not pipe then return {} end
+  local reply = pipe:read(#paths * 65538 + 1)
   pipe:close()
-  if not data or data:sub(-1) ~= '\0' then return nil end
-  data = data:sub(1, -2)
-  if valid(data) then return data end
+  local data, offset = {}, 1
+  for i = 1, #paths do
+    local last = reply and reply:find('\0', offset, true)
+    if not last then return {} end
+    if reply:sub(offset, offset) == '+' then
+      local value = reply:sub(offset + 1, last - 1)
+      if valid(value) then data[i] = value end
+    end
+    offset = last + 1
+  end
+  return data
 end
 
-function State.read_line(path)
-  local data = access('read', path)
+local function first_line(data)
   if data then return data:match('^[^\n]*') end
 end
 
-local function lines(path)
-  return each_line(access('read', path) or '')
+function State.read_line(path)
+  return first_line(read_files(path)[1])
 end
 
-local function replace(path, contents)
-  if access('write', path, contents) then return true end
-  return false, 'atomic replacement failed'
-end
-
--- Keep only the newest snapshot per file. One timer handles all failures,
--- independent of redraws. Hyprland cancels it when this Lua state unloads.
-local pending, scheduled, warned = {}, false, false
-local function schedule_retry(delay)
-  if scheduled or not next(pending) then return end
-  scheduled = true
+-- Keep one worker per file. Newer snapshots supersede in-flight data.
+-- A stale callback (including one from before a reload) cannot rename a file.
+local pending, tickets = {}, {}
+local warned, invalid_warned = false, false
+local function start(path, job)
+  local ticket = tostring(math.random(1, math.maxinteger))
+  tickets[ticket] = path
+  job.ticket = ticket
+  job.sent = job.latest
+  hl.exec_cmd('exec timeout 2 bash ' .. helper ..
+    ' state-write ' .. ticket .. ' ' .. quote(base .. 'orbit') .. ' ' .. quote(job.sent))
+  -- A worker may fail before it reaches hyprctl. Retry even in that case.
   hl.timer(function()
-    scheduled = false
-    for path, contents in pairs(pending) do
-      if replace(path, contents) then pending[path] = nil end
+    if not tickets[ticket] then return end
+    tickets[ticket] = nil
+    if not warned then
+      warned = true
+      hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Retrying in the background.'"))
     end
-    schedule_retry(math.min(delay * 2, 30000))
-  end, {timeout = delay, type = 'oneshot'})
+    job.delay = math.min(job.delay * 2, 30000)
+    start(path, job)
+  end, {timeout = job.delay, type = 'oneshot'})
+end
+
+function State.commit(ticket, tmp)
+  local path = tickets[ticket]
+  if not path or not tmp:match('^%.orbit%-%w+$') then return end
+  local job = pending[path]
+  if job.latest ~= job.sent then
+    tickets[ticket] = nil
+    start(path, job)
+  elseif os.rename(base .. 'orbit/' .. tmp .. '/data', path) then
+    tickets[ticket], pending[path] = nil, nil
+  end
 end
 
 local function write_state(path, lines)
   if not path then return end
   local contents = table.concat(lines, '\n') .. '\n'
-  local ok, err = replace(path, contents)
-  if ok then
-    pending[path] = nil
+  local job = pending[path]
+  if not valid(contents) then
+    if job then tickets[job.ticket], pending[path] = nil, nil end
+    if not invalid_warned then
+      invalid_warned = true
+      hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Invalid or oversized window state. Keeping changes in memory only.'"))
+    end
     return
   end
-  pending[path] = contents
-  schedule_retry(1000)
-  if not warned then
-    warned = true
-    print('Orbit could not save '..path..': '..tostring(err))
-    hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Retrying in the background.'"))
+  if job then
+    job.latest = contents
+  else
+    job = {latest = contents, delay = 1000}
+    pending[path] = job
+    start(path, job)
   end
 end
 
@@ -93,13 +121,10 @@ local function order_path(workspace)
   local session = (os.getenv('HYPRLAND_INSTANCE_SIGNATURE') or 'unknown'):gsub('[^%w_%-]', '_')
   return base .. 'orbit/' .. session .. '-' .. workspace .. '.order'
 end
-function State.read_order(workspace)
-  local path = order_path(workspace)
+local function parse_order(data)
   local ids = {}
-  if path then
-    for id in lines(path) do
-      if id:match('^[%w_:%-]+$') then ids[#ids+1] = id end
-    end
+  for id in each_line(data or '') do
+    if id:match('^[%w_:%-]+$') then ids[#ids+1] = id end
   end
   return ids
 end
@@ -122,33 +147,23 @@ function State.open(config)
 
   -- Omarchy's toggle and aspect commands reload the Lua module. Read state
   -- once per load and lazily cache each workspace, including fallback choices.
-  local enabled = State.read_line(toggle) ~= nil
-  local global_pair = ratios[State.read_line(base .. 'single-window-aspect-choice')]
+  local defaults = read_files(toggle, base .. 'single-window-aspect-choice')
+  local enabled = defaults[1] ~= nil
+  local global_pair = ratios[first_line(defaults[2])]
   -- Existing one-line choices and unmarked width files use the empty revision.
   -- A drag writes the revision it started with. Only the matching preset can
   -- use those enabled widths, even if an old drag finishes after a reset.
   local cached_ratios, revisions = {}, {}
-  function store.center_ratio(workspace)
-    local key = workspace or ''
-    if not cached_ratios[key] then
-      local pair
-      if key:match('^%d+$') then
-        local next_line = lines(base .. 'orbit/aspect/' .. key)
-        pair = ratios[next_line()]
-        revisions[key] = (next_line() or ''):match('^[%w%-]+$')
-      end
-      pair = pair or global_pair or ratios[config.aspect_ratios[1]]
-      cached_ratios[key] = pair[1] / pair[2]
-    end
-    return enabled and cached_ratios[key] or nil
-  end
-
-  function store.sizes(ws)
-    if not ws or not ws:match('^%d+$') then return {} end
-    if sizes[ws] then return sizes[ws] end
+  local function load(ws)
+    local data = read_files(order_path(ws), base .. 'orbit/aspect/' .. ws,
+                            size_path(ws, 'widths'), size_path(ws, 'rows'))
+    local next_line = each_line(data[2] or '')
+    local pair = ratios[next_line()] or global_pair or ratios[config.aspect_ratios[1]]
+    cached_ratios[ws] = pair[1] / pair[2]
+    revisions[ws] = (next_line() or ''):match('^[%w%-]+$')
     local values, revision = {}, nil
-    for _, kind in ipairs({'widths', 'rows'}) do
-      for line in lines(size_path(ws, kind)) do
+    for i, kind in ipairs({'widths', 'rows'}) do
+      for line in each_line(data[i+2] or '') do
         if kind == 'widths' then
           revision = line:match('^preset ([%w%-]+)$') or revision
         end
@@ -161,7 +176,28 @@ function State.open(config)
       values.widths_on_left, values.widths_on_right = nil, nil
     end
     sizes[ws] = values
-    return values
+    return parse_order(data[1])
+  end
+
+  function store.read_order(ws)
+    if not ws or not ws:match('^%d+$') then return {} end
+    return load(ws)
+  end
+
+  function store.center_ratio(ws)
+    if not enabled then return nil end
+    if not ws or not ws:match('^%d+$') then
+      local pair = global_pair or ratios[config.aspect_ratios[1]]
+      return pair[1] / pair[2]
+    end
+    if not sizes[ws] then load(ws) end
+    return cached_ratios[ws]
+  end
+
+  function store.sizes(ws)
+    if not ws or not ws:match('^%d+$') then return {} end
+    if not sizes[ws] then load(ws) end
+    return sizes[ws]
   end
 
   function store.save_sizes(ws, kind)
@@ -215,8 +251,8 @@ local function tokens(source)
 end
 
 function State.read_mode(path, id)
-  local data = access('read', path)
-  if not data then return end
+  local data = read_files(path)[1]
+  if not data then return nil, 'unreadable workspace rule' end
   local t = tokens(data)
   local result
   for i, token in ipairs(t) do
