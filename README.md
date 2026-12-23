@@ -227,7 +227,14 @@ Under `$state/orbit/`, `<id>.widths` and `<id>.rows` store divider fractions.
 The first line of `aspect/<id>` stores the ratio. New files include a revision
 on the second line so a late drag cannot undo a preset reset. Legacy
 one-line choices remain valid. Window order files are scoped to a Hyprland
-session and survive configuration reloads.
+session. [state.lua](hypr/state.lua) saves changes to window order when
+windows enter or leave a workspace or change places. Repeated redraws
+with the same order skip disk writes.
+
+Floating mode is an overlay on the tiled layout. Orbit reads literal
+`o.workspace_mode` calls from saved rules without running the Lua again.
+It ignores comments and text inside strings. It cannot infer the result
+of computed values or conditional logic in custom rules.
 
 Run the suite, validate the manifest and preview the widget from the project root.
 
@@ -238,7 +245,8 @@ omarchy agent look plugin "$PWD"
 ```
 
 The tests use temporary state and simulated desktop commands for runtime
-activation and rollback scenarios. The preview loads the actual packaged widget.
+activation and rollback scenarios. With Quickshell installed, the suite also
+checks recovery after a delayed cleanup event. The preview loads the actual packaged widget.
 
 ## License
 

@@ -18,6 +18,7 @@ case "$1" in
     id=$(cat "$HOME/active" 2>/dev/null || echo 1)
     touch "$HOME/captured"
     printf '{"id":%s,"tiledLayout":"dwindle"}' "$id" ;;
+  getoption) echo '{"str":"dwindle"}' ;;
   workspaces)
     mode=$(cat "$HOME/live" 2>/dev/null || echo dwindle)
     printf '[{"id":1,"tiledLayout":"%s"}]\n' "$mode" ;;
@@ -47,14 +48,37 @@ case "$1" in
 esac
 STUB
 chmod +x "$tmp/hyprctl"
-printf '#!/bin/sh\necho dwindle\n' > "$tmp/omarchy-hyprland-workspace-layout-default"
-chmod +x "$tmp/omarchy-hyprland-workspace-layout-default"
 for name in omarchy-shell omarchy-notification-send omarchy-restart-hyprctl omarchy-hyprland-toggle; do
   ln -s /usr/bin/true "$tmp/$name"
 done
 export PATH="$tmp:/usr/bin"
 if FAIL_EVAL=1 hypr/orbit.sh cycle back; then exit 1; fi
 [[ ! -e $state/workspace-layouts/1.lua ]]
+mkdir -p "$state/workspace-layouts"
+rule="$state/workspace-layouts/1.lua"
+cat > "$rule" <<'LUA'
+-- o.workspace_mode({ workspace = "1", mode = "floating" })
+--[=[ o.workspace_mode({workspace=1, mode="floating"}) ]=]
+local example = [[o.workspace_mode({workspace=1, mode="floating"})]]
+local text = 'o.workspace_mode({workspace=1, mode="floating"})'
+o.workspace_mode({workspace=2, mode="floating"})
+error("the mode reader must never execute user code")
+LUA
+[[ $(hypr/orbit.sh current 1) == dwindle ]]
+cat >> "$rule" <<'LUA'
+o.workspace_mode({
+  mode='floating', -- the underlying tiled layout is still Dwindle
+  workspace='1',
+})
+LUA
+[[ $(hypr/orbit.sh current 1) == floating ]]
+echo "o.workspace_mode{workspace=1;mode='dwindle'}" >> "$rule"
+[[ $(hypr/orbit.sh current 1) == dwindle ]]
+rm "$rule"
+echo "o.workspace_mode({default='floating'})" > "$state/workspace-layouts/default.lua"
+[[ $(hypr/orbit.sh current 1) == floating ]]
+rm "$state/workspace-layouts/default.lua"
+echo 'Comments, strings, literal workspace rules and defaults passed'
 for expected in floating scrolling orbit dwindle; do
   hypr/orbit.sh cycle
   [[ $(hypr/orbit.sh current 1) == "$expected" ]]
@@ -174,3 +198,43 @@ cmp "$tmp/widths" "$state/orbit/1.widths"
 cmp "$tmp/aspect" "$state/orbit/aspect/1"
 [[ -z $(find "$state" -name '*.backup' -print -quit) ]]
 echo 'Concurrent layout and aspect actions, failed writes, eval and reload rollback passed'
+
+# Drive the actual service with fake Hyprland IPC. Deliver the cleanup event
+# later than the former three-second timeout and check the service stops retrying.
+if command -v quickshell >/dev/null; then
+  mkdir "$tmp/service"
+  cp Service.qml "$tmp/service/"
+  cat > "$tmp/service/shell.qml" <<'QML'
+import QtQuick
+import Quickshell
+
+ShellRoot {
+  Service {
+    id: service
+    onPhaseChanged: {
+      if (phase === "waitingRetry") retry.start()
+      if (phase === "cleanup") delayed.start()
+    }
+  }
+  Timer { id: retry; interval: 100; onTriggered: service.reloaded() }
+  Timer {
+    id: delayed
+    interval: 3500
+    onTriggered: {
+      service.reloaded()
+      if (service.phase === "inactive") console.log("CLEANUP_COMPLETE")
+      Qt.quit()
+    }
+  }
+}
+QML
+  : > "$tmp/reloads"
+  if ! QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software FAIL_EVAL=1 \
+    timeout 12 quickshell -p "$tmp/service" --no-color >"$tmp/service.log" 2>&1; then
+    cat "$tmp/service.log"
+    exit 1
+  fi
+  grep -q CLEANUP_COMPLETE "$tmp/service.log"
+  [[ $(wc -l < "$tmp/reloads") == 2 ]]
+  echo 'Delayed cleanup stopped after one retry'
+fi

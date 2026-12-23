@@ -1,5 +1,6 @@
 -- Single source of geometry and ratio presets. The CLI reads this via Lua.
-local config = ... or {
+local config, State = ...
+config = config or {
   center_min_width = 0.20,
   center_max_width = 0.80,
   minimum_pixels = 80,
@@ -27,74 +28,7 @@ end
 validate(config)
 if not hl then return config end
 
-local home = os.getenv('HOME')
-local state = (os.getenv('XDG_STATE_HOME') or ''):match('.+') or (home .. '/.local/state')
-local base = state .. '/omarchy/'
-local toggle = home .. '/.local/state/omarchy/toggles/hypr/single-window-aspect-ratio.lua'
-local ratios = {}
-for _, name in ipairs(config.aspect_ratios) do
-  local x, y = name:match('^(%d+):(%d+)$')
-  ratios[name] = {tonumber(x), tonumber(y)}
-end
-
-local function read_line(path)
-  local file = io.open(path, 'r')
-  if not file then return nil end
-  local line = file:read('*l')
-  file:close()
-  return line or ''
-end
-
--- Omarchy's toggle and aspect commands reload the Lua module. Read state
--- once per load and lazily cache each workspace, including fallback choices.
-local enabled = read_line(toggle) ~= nil
-local global_pair = ratios[read_line(base .. 'single-window-aspect-choice')]
--- Existing one-line choices and unmarked width files use the empty revision.
--- A drag writes the revision it started with. Only the matching preset can
--- use those enabled widths, even if an old drag finishes after a reset.
-local cached_ratios, revisions = {}, {}
-local function center_ratio(workspace)
-  local key = workspace or ''
-  if not cached_ratios[key] then
-    local pair
-    if key:match('^%d+$') then
-      local file = io.open(base .. 'orbit/aspect/' .. key, 'r')
-      if file then
-        pair = ratios[file:read('*l')]
-        revisions[key] = file:read('*l')
-        file:close()
-      end
-    end
-    pair = pair or global_pair or ratios[config.aspect_ratios[1]]
-    cached_ratios[key] = pair[1] / pair[2]
-  end
-  return enabled and cached_ratios[key] or nil
-end
-
--- Keep the last good file on write failure. Warn once per config load.
-local warned = false
-local function write_state(path, lines)
-  if not path then return end
-  local tmp = path .. '.tmp'
-  local file, err = io.open(tmp, 'w')
-  if file then
-    local wrote, write_error = file:write(table.concat(lines, '\n'), '\n')
-    local closed, close_error = file:close()
-    if wrote and closed then
-      local renamed
-      renamed, err = os.rename(tmp, path)
-      if renamed then return end
-    else
-      err = write_error or close_error
-    end
-    os.remove(tmp)
-  end
-  if not warned then
-    warned = true
-    print('Orbit could not save '..path..': '..tostring(err))
-    hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Check the Orbit state directory.'"))
-  end
-end
+local store = State.open(config)
 
 local function box(x, y, w, h)
   return { x = x, y = y, w = w, h = h }
@@ -103,23 +37,6 @@ end
 -- Preserve an independent position order for each workspace. Hyprland's
 -- custom-layout API provides layout messages, so keyboard swaps can update it.
 local workspace_orders = {}
-local function order_path(workspace)
-  if not workspace or not workspace:match('^%d+$') then return nil end
-  local session = (os.getenv('HYPRLAND_INSTANCE_SIGNATURE') or 'unknown'):gsub('[^%w_%-]', '_')
-  return state .. '/omarchy/orbit/' .. session .. '-' .. workspace .. '.order'
-end
-local function read_order(workspace)
-  local path = order_path(workspace)
-  local file = path and io.open(path, 'r')
-  local ids = {}
-  if file then
-    for id in file:lines() do
-      if id:match('^[%w_:%-]+$') then ids[#ids+1] = id end
-    end
-    file:close()
-  end
-  return ids
-end
 local function target_id(target)
   return target.window and tostring(target.window.stable_id) or ('target:' .. tostring(target.index))
 end
@@ -133,7 +50,7 @@ local function ordered_targets(ctx)
     end
   end
   if not workspace then return ctx.targets end
-  local previous = workspace_orders[workspace] or read_order(workspace)
+  local previous = workspace_orders[workspace] or State.read_order(workspace)
   local by_id, present = {}, {}
   for _, target in ipairs(ctx.targets) do by_id[target_id(target)] = target end
   -- Hyprland can rebuild the target list in stages on reload. Retain
@@ -155,6 +72,14 @@ local function ordered_targets(ctx)
     local id = target_id(target)
     if not present[id] then ids[#ids+1] = id; present[id] = true end
   end
+  -- Existing IDs keep their relative order. Equal length alone cannot
+  -- detect replacing one window with another in the same frame.
+  for i = 1, math.max(#previous, #ids) do
+    if previous[i] ~= ids[i] then
+      State.save_order(workspace, ids)
+      break
+    end
+  end
   workspace_orders[workspace] = ids
   local ordered = {}
   for _, id in ipairs(ids) do
@@ -166,55 +91,17 @@ end
 -- Hyprland 0.57 calls recalculate during a native border drag, but its Lua
 -- layout API drops the resize delta. Observe the button without consuming it
 -- and sample the pointer only when Hyprland asks us to place windows.
-local sizes, dividers, drag = {}, {}, nil
+local dividers, drag = {}, nil
 
 local function clamp(value, low, high)
   return math.max(low, math.min(high, value))
-end
-
-local function size_path(ws, kind)
-  return base .. 'orbit/' .. ws .. '.' .. kind
-end
-
-local function workspace_sizes(ws)
-  if not ws or not ws:match('^%d+$') then return {} end
-  if sizes[ws] then return sizes[ws] end
-  local values, revision = {}, nil
-  for _, kind in ipairs({'widths', 'rows'}) do
-    local f = io.open(size_path(ws, kind), 'r')
-    if f then
-      for line in f:lines() do
-        if kind == 'widths' then
-          revision = line:match('^preset ([%w%-]+)$') or revision
-        end
-        local key, number = line:match('^([%w_]+) ([%d.]+)$')
-        local v = tonumber(number)
-        if v and v > 0 and v < 1 then values[key] = v end
-      end
-      f:close()
-    end
-  end
-  if revision ~= revisions[ws] then
-    values.widths_on_left, values.widths_on_right = nil, nil
-  end
-  sizes[ws] = values
-  return values
 end
 
 local function finish_drag()
   local d = drag
   drag = nil
   if not d or not d.changed then return end
-  local lines = {}
-  if d.kind == 'widths' and revisions[d.ws] then
-    lines[1] = 'preset ' .. revisions[d.ws]
-  end
-  for key, value in pairs(sizes[d.ws]) do
-    if key:match('^' .. d.kind .. '_') then
-      lines[#lines+1] = key .. ' ' .. string.format('%.17f', value)
-    end
-  end
-  write_state(size_path(d.ws, d.kind), lines)
+  store.save_sizes(d.ws, d.kind)
 end
 
 local function begin_drag()
@@ -261,9 +148,9 @@ hl.bind('mouse:272', finish_drag, {non_consuming=true, release=true})
 
 local function place_columns(targets, a, ws, ratio)
   local n = #targets
-  local values = workspace_sizes(ws)
+  local values = store.sizes(ws)
   local edges = {}
-  if ws and sizes[ws] then dividers[ws] = edges end
+  if ws and ws:match("^%d+$") then dividers[ws] = edges end
   if drag and drag.ws == ws then
     local e = drag.edge
     if e.count ~= n or e.length ~= (e.axis == "x" and a.w or a.h) then
@@ -335,7 +222,7 @@ end
 local function place_targets(targets, a, workspace)
   local n = #targets
   if n == 0 then return end
-  local ratio = center_ratio(workspace)
+  local ratio = store.center_ratio(workspace)
   if n == 1 then
     if workspace then dividers[workspace] = nil end
     if not ratio then targets[1]:place(a); return end
@@ -413,7 +300,7 @@ hl.layout.register('orbit', {
       end
       if first_index and second_index then
         ids[first_index], ids[second_index] = ids[second_index], ids[first_index]
-        write_state(order_path(workspace), ids)
+        State.save_order(workspace, ids)
       end
     end
     return true
@@ -422,7 +309,7 @@ hl.layout.register('orbit', {
 
 -- Call after Omarchy restores its toggles, which may set the global ratio.
 return function()
-  if global_pair and enabled then
-    hl.config({ layout = { single_window_aspect_ratio = global_pair } })
+  if store.global_pair then
+    hl.config({ layout = { single_window_aspect_ratio = store.global_pair } })
   end
 end

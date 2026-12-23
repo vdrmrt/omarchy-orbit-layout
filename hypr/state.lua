@@ -1,0 +1,205 @@
+-- File I/O is scoped to one Hyprland configuration generation.
+local State = {}
+local home = os.getenv('HOME')
+local state = (os.getenv('XDG_STATE_HOME') or ''):match('.+') or (home .. '/.local/state')
+local base = state .. '/omarchy/'
+local toggle = home .. '/.local/state/omarchy/toggles/hypr/single-window-aspect-ratio.lua'
+
+local function read_line(path)
+  local file = io.open(path, 'r')
+  if not file then return nil end
+  local line = file:read('*l')
+  file:close()
+  return line or ''
+end
+
+-- Keep the last good file on write failure. Warn once per config load.
+local warned = false
+local function write_state(path, lines)
+  if not path then return end
+  local tmp = path .. '.tmp'
+  local file, err = io.open(tmp, 'w')
+  if file then
+    local wrote, write_error = file:write(table.concat(lines, '\n'), '\n')
+    local closed, close_error = file:close()
+    if wrote and closed then
+      local renamed
+      renamed, err = os.rename(tmp, path)
+      if renamed then return end
+    else
+      err = write_error or close_error
+    end
+    os.remove(tmp)
+  end
+  if not warned then
+    warned = true
+    print('Orbit could not save '..path..': '..tostring(err))
+    hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Check the Orbit state directory.'"))
+  end
+end
+
+local function order_path(workspace)
+  if not workspace or not workspace:match('^%d+$') then return nil end
+  local session = (os.getenv('HYPRLAND_INSTANCE_SIGNATURE') or 'unknown'):gsub('[^%w_%-]', '_')
+  return base .. 'orbit/' .. session .. '-' .. workspace .. '.order'
+end
+function State.read_order(workspace)
+  local path = order_path(workspace)
+  local file = path and io.open(path, 'r')
+  local ids = {}
+  if file then
+    for id in file:lines() do
+      if id:match('^[%w_:%-]+$') then ids[#ids+1] = id end
+    end
+    file:close()
+  end
+  return ids
+end
+local function size_path(ws, kind)
+  return base .. 'orbit/' .. ws .. '.' .. kind
+end
+
+function State.save_order(ws, ids)
+  write_state(order_path(ws), ids)
+end
+
+function State.open(config)
+  local store = {}
+  local sizes = {}
+  local ratios = {}
+  for _, name in ipairs(config.aspect_ratios) do
+    local x, y = name:match('^(%d+):(%d+)$')
+    ratios[name] = {tonumber(x), tonumber(y)}
+  end
+
+  -- Omarchy's toggle and aspect commands reload the Lua module. Read state
+  -- once per load and lazily cache each workspace, including fallback choices.
+  local enabled = read_line(toggle) ~= nil
+  local global_pair = ratios[read_line(base .. 'single-window-aspect-choice')]
+  -- Existing one-line choices and unmarked width files use the empty revision.
+  -- A drag writes the revision it started with. Only the matching preset can
+  -- use those enabled widths, even if an old drag finishes after a reset.
+  local cached_ratios, revisions = {}, {}
+  function store.center_ratio(workspace)
+    local key = workspace or ''
+    if not cached_ratios[key] then
+      local pair
+      if key:match('^%d+$') then
+        local file = io.open(base .. 'orbit/aspect/' .. key, 'r')
+        if file then
+          pair = ratios[file:read('*l')]
+          revisions[key] = file:read('*l')
+          file:close()
+        end
+      end
+      pair = pair or global_pair or ratios[config.aspect_ratios[1]]
+      cached_ratios[key] = pair[1] / pair[2]
+    end
+    return enabled and cached_ratios[key] or nil
+  end
+
+  function store.sizes(ws)
+    if not ws or not ws:match('^%d+$') then return {} end
+    if sizes[ws] then return sizes[ws] end
+    local values, revision = {}, nil
+    for _, kind in ipairs({'widths', 'rows'}) do
+      local f = io.open(size_path(ws, kind), 'r')
+      if f then
+        for line in f:lines() do
+          if kind == 'widths' then
+            revision = line:match('^preset ([%w%-]+)$') or revision
+          end
+          local key, number = line:match('^([%w_]+) ([%d.]+)$')
+          local v = tonumber(number)
+          if v and v > 0 and v < 1 then values[key] = v end
+        end
+        f:close()
+      end
+    end
+    if revision ~= revisions[ws] then
+      values.widths_on_left, values.widths_on_right = nil, nil
+    end
+    sizes[ws] = values
+    return values
+  end
+
+  function store.save_sizes(ws, kind)
+    local lines = {}
+    if kind == 'widths' and revisions[ws] then
+      lines[1] = 'preset ' .. revisions[ws]
+    end
+    for key, value in pairs(sizes[ws]) do
+      if key:match('^' .. kind .. '_') then
+        lines[#lines+1] = key .. ' ' .. string.format('%.17f', value)
+      end
+    end
+    write_state(size_path(ws, kind), lines)
+  end
+
+  store.global_pair = enabled and global_pair or nil
+  return store
+end
+
+-- Read literal Omarchy rules without executing user Lua. Keep quoted values
+-- as single tokens so comments and strings cannot introduce fake calls.
+local function tokens(source)
+  local out, i = {}, 1
+  while i <= #source do
+    local ch = source:sub(i,i)
+    local comment = source:sub(i,i+1) == '--'
+    local start = comment and i+2 or i
+    local eq, body = source:match('^%[(=*)%[()', start)
+    if eq then
+      local _, last = source:find(']'..eq..']', body, true)
+      if not comment then out[#out+1] = 'long-string' end
+      i = (last or #source) + 1
+    elseif comment then
+      i = source:find('\n', start, true) or #source+1
+    elseif ch == '"' or ch == "'" then
+      local j = i+1
+      while j <= #source and source:sub(j,j) ~= ch do
+        j = j + (source:sub(j,j) == '\\' and 2 or 1)
+      end
+      out[#out+1] = '"' .. source:sub(i+1,j-1) .. '"'
+      i = j+1
+    elseif ch:match('%s') then
+      i = i+1
+    else
+      local token = source:match('^[%w_]+', i) or ch
+      out[#out+1] = token
+      i = i+#token
+    end
+  end
+  return out
+end
+
+function State.read_mode(path, id)
+  local f = io.open(path, 'r')
+  if not f then return end
+  local t = tokens(f:read('*a'))
+  f:close()
+  local result
+  for i, token in ipairs(t) do
+    if token == 'o' and t[i+1] == '.' and t[i+2] == 'workspace_mode' then
+      local j = t[i+3] == '(' and i+4 or i+3
+      if t[j] == '{' then
+        local fields = {}
+        j = j+1
+        while t[j+1] == '=' and t[j+2] do
+          local value = t[j+2]
+          fields[t[j]] = value:match('^"([%w:]+)"$') or value:match('^%d+$')
+          j = j+3
+          if t[j] ~= ',' and t[j] ~= ';' then break end
+          j = j+1
+        end
+        if t[j] == '}' then
+          if id == 'default' and fields.default then result = fields.default
+          elseif fields.workspace == id then result = fields.mode end
+        end
+      end
+    end
+  end
+  return result
+end
+
+return State

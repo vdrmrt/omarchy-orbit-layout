@@ -1,5 +1,7 @@
 assert(os.getenv("HYPRLAND_INSTANCE_SIGNATURE") == "test" and os.getenv("XDG_STATE_HOME") == os.getenv("HOME").."/.local/state", "Run via bash tests/check.sh")
-local load_layout = assert(loadfile('hypr/geometry.lua'))
+local geometry = assert(loadfile('hypr/geometry.lua'))
+local State = dofile('hypr/state.lua')
+local function load_layout(options) return geometry(options, State) end
 local configured = load_layout()
 local fixture = {
   center_min_width=.2, center_max_width=.8, default_width=.5, side_windows=2,
@@ -156,6 +158,25 @@ layout.recalculate({area=ctx.area, targets={ctx.targets[1]}})
 layout.recalculate(ctx)
 near(ctx.targets[1].box.y,600)
 hl.get_workspace_windows=function() return {} end
+
+-- A swapped window leaves and returns at the end of the layout. Reloading
+-- must preserve the new order, including a replacement at equal count.
+local moved = workspace('24')
+local windows = moved.targets
+windows[2].window.active = true
+assert(layout.layout_msg(moved, 'orbit-swap right'))
+local returning = table.remove(windows, 2)
+layout.recalculate(moved)
+table.insert(windows, returning)
+layout.recalculate(moved)
+assert(table.concat(State.read_order('24'), ',') == '1,3,4,5,6,7,2')
+load_layout(fixture)
+layout.recalculate(moved)
+near(windows[1].box.x, 2420)
+windows[2].window.stable_id = 99
+layout.recalculate(moved)
+assert(table.concat(State.read_order('24'), ',') == '1,4,5,6,7,2,99')
+print('Window order after moving between workspaces passed')
 
 -- Once enabled, the aspect preset must be read only on first placement.
 local toggle = state..'toggles/hypr/single-window-aspect-ratio.lua'
