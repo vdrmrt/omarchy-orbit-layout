@@ -6,7 +6,7 @@ in front of you at a comfortable reading width, with documentation on the
 left and a terminal on the right. Drag either divider to resize that side
 without moving the opposite one.
 
-![Orbit on an ultrawide desktop with two stacked center windows and two windows on each side](preview.png)
+![Orbit on an ultrawide desktop with two stacked center windows and two windows on each side](preview.webp)
 
 [Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
 
