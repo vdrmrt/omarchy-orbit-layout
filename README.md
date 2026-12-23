@@ -1,8 +1,10 @@
 # Orbit
 
-Orbit is a centered tiling layout for Omarchy and Hyprland. Keep your main
-window in the middle, open reference windows on either side, and drag a
-shared border to resize just the neighboring windows.
+Orbit is a centered tiling layout for Omarchy and Hyprland. It’s especially
+useful on **widescreen and ultrawide monitors**. Keep your editor directly
+in front of you at a comfortable reading width, with documentation on the
+left and a terminal on the right. Drag either divider to resize that side
+without moving the opposite one.
 
 [Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
 
