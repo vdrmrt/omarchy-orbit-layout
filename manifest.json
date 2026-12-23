@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "vdrmrt.workspaces",
+  "name": "Orbit Workspaces",
+  "version": "0.1.0",
+  "author": "vdrmrt",
+  "description": "Workspace indicators with Orbit layout cycling",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Workspaces.qml"
+  },
+  "barWidget": {
+    "displayName": "Orbit Workspaces",
+    "description": "Workspace indicators with Orbit layout cycling",
+    "category": "Compositor",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.workspaces"
+  }
+}

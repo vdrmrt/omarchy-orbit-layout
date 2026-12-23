@@ -1,0 +1,270 @@
+assert(os.getenv("HYPRLAND_INSTANCE_SIGNATURE") == "test" and os.getenv("XDG_STATE_HOME") == os.getenv("HOME").."/.local/state", "Run via bash tests/check.sh")
+local load_layout = assert(loadfile('hypr/layout.lua'))
+local configured = load_layout()
+local fixture = {
+  center_min_width=.2, center_max_width=.8, default_width=.5, side_windows=2,
+  minimum_pixels=80, bottom_height=1/3, aspect_ratios={'1:1','4:3'},
+}
+local layout
+local press, release, pointer, active
+hl = {
+  bind=function(key, fn, opts)
+    assert(key=='mouse:272' and opts.non_consuming)
+    if opts.release then release=fn else press=fn end
+  end,
+  get_config=function() return nil end,
+  get_cursor_pos=function() return pointer end,
+  get_monitor_at_cursor=function() return {active_workspace=active} end,
+  get_workspace_windows=function() return {} end,
+  layout = { register = function(name, impl) assert(name == 'orbit'); layout = impl end } }
+local function placement(options)
+  load_layout(options)
+  local first_extra = 2 + 2 * options.side_windows
+  for n=0,math.max(10, first_extra) do
+    local ctx = { area={x=10,y=20,w=2400,h=1000}, targets={} }
+    for i=1,n do
+      ctx.targets[i] = { place=function(self, b) self.box=b end }
+    end
+    layout.recalculate(ctx)
+    for i=1,n do
+      local b=ctx.targets[i].box
+      assert(b and b.w>0 and b.h>0 and b.x>=10 and b.y>=20 and b.x+b.w<=2410.01 and b.y+b.h<=1020.01, 'invalid box '..n..':'..i)
+    end
+    if n>=3 then
+      assert(ctx.targets[2].box.x < ctx.targets[1].box.x)
+      assert(ctx.targets[3].box.x > ctx.targets[1].box.x)
+    end
+    if n>=first_extra then
+      assert(math.abs(ctx.targets[1].box.h - 1000*(1-options.bottom_height))<0.001)
+      assert(math.abs(ctx.targets[first_extra].box.y - (20+1000*(1-options.bottom_height)))<0.001)
+    end
+  end
+end
+placement(configured)
+placement(fixture)
+local custom = {center_min_width=.15, center_max_width=.85, default_width=.55,
+  side_windows=3, minimum_pixels=100, bottom_height=.4, aspect_ratios={'5:4','2:1'}}
+placement(custom)
+custom.bottom_height = 1
+assert(not pcall(load_layout,custom))
+custom.bottom_height = .4
+custom.aspect_ratios = {'1:0'}
+assert(not pcall(load_layout,custom))
+print('Configured and custom placement, invalid settings passed')
+load_layout(fixture)
+
+local ctx = { area={x=0,y=0,w=2400,h=900}, targets={} }
+for i=1,6 do
+  ctx.targets[i] = {
+    window={workspace={name='1'}, stable_id=i, active=i==1},
+    place=function(self,b) self.box=b end,
+  }
+end
+layout.recalculate(ctx)
+assert(layout.layout_msg(ctx, 'orbit-swap down'))
+layout.recalculate(ctx)
+assert(math.abs(ctx.targets[1].box.y - 600) < 0.001)
+load_layout(fixture)
+layout.recalculate(ctx)
+assert(math.abs(ctx.targets[1].box.y - 600) < 0.001, 'order lost on reload')
+assert(layout.layout_msg(ctx, 'orbit-swap up'))
+layout.recalculate(ctx)
+assert(ctx.targets[1].box.y == 0)
+for _, direction in ipairs({'left', 'right'}) do
+  assert(layout.layout_msg(ctx, 'orbit-swap '..direction))
+  layout.recalculate(ctx)
+  assert((ctx.targets[1].box.x < 600) == (direction == 'left'))
+end
+print('Orbit swaps and order restoration passed')
+
+-- Nonzero monitor origin, two side stacks, and three center windows.
+local function workspace(name)
+  local ws = {name=name, tiled_layout='lua:orbit'}
+  local c = {area={x=1920,y=120,w=2000,h=1200}, targets={}}
+  for i=1,7 do
+    c.targets[i] = {window={workspace=ws, stable_id=i}, place=function(self,b) self.box=b end}
+  end
+  layout.recalculate(c)
+  return c
+end
+local function move(c,x,y,dx,dy)
+  active = c.targets[1].window.workspace
+  pointer = {x=x,y=y}
+  press()
+  pointer = {x=x+dx,y=y+dy}
+  layout.recalculate(c)
+  release()
+  pointer = {x=0,y=0}
+  layout.recalculate(c)
+end
+local function near(a,b) assert(math.abs(a-b)<0.001, a..' vs '..b) end
+local c = workspace('11')
+local t = c.targets
+move(c,2420,240,100,0)
+near(t[2].box.w,600)
+near(t[3].box.w,500)
+move(c,3420,240,-120,0)
+near(t[2].box.w,600)
+near(t[3].box.w,620)
+near(t[1].box.w,780)
+move(c,2120,720,0,-80)
+near(t[2].box.h,520)
+near(t[4].box.h,680)
+near(t[3].box.h,600)
+move(c,3500,720,0,100)
+near(t[5].box.h,500)
+move(c,2800,920,0,-100)
+near(t[1].box.h,700)
+near(t[6].box.h,300)
+move(c,2800,1120,0,40)
+near(t[6].box.h,340)
+near(t[7].box.h,160)
+move(c,2800,420,300,300)
+near(t[1].box.w,780)
+near(t[1].box.h,700)
+load_layout(fixture)
+local other = workspace('12').targets
+near(other[2].box.w,500)
+near(other[1].box.h,800)
+layout.recalculate(c)
+near(t[1].box.w,780)
+near(t[1].box.h,700)
+near(t[7].box.h,160)
+move(c,2520,240,9999,0)
+near(t[1].box.w,400)
+near(t[3].box.w,620)
+print('Independent border resizing, limits, reload and workspace isolation passed')
+
+-- Exercise long sessions and a reload where the first target arrives alone.
+local state = os.getenv('XDG_STATE_HOME')..'/omarchy/'
+local order = state..'orbit/test-1.order'
+load_layout(fixture)
+ctx.targets[1].window.active=true
+for i=1,1000 do
+  ctx.targets[3].window.stable_id = i+10
+  layout.recalculate(ctx)
+end
+assert(layout.layout_msg(ctx,'orbit-swap down'))
+local saved = {}
+for id in io.lines(order) do saved[#saved+1]=id end
+assert(#saved == #ctx.targets, 'closed windows retained')
+local live = {}
+for _, t in ipairs(ctx.targets) do live[#live+1]=t.window end
+hl.get_workspace_windows=function() return live end
+load_layout(fixture)
+layout.recalculate({area=ctx.area, targets={ctx.targets[1]}})
+layout.recalculate(ctx)
+near(ctx.targets[1].box.y,600)
+hl.get_workspace_windows=function() return {} end
+
+-- Once enabled, the aspect preset must be read only on first placement.
+local toggle = state..'toggles/hypr/single-window-aspect-ratio.lua'
+assert(io.open(toggle,'w')):close()
+load_layout(fixture)
+local warm = workspace('22')
+local open = io.open
+io.open=function() error('unexpected state read during recalculate') end
+for i=1,100 do layout.recalculate(warm) end
+io.open=open
+os.remove(toggle)
+
+-- An atomic replacement failure leaves the last good split in place.
+local notified = 0
+hl.dsp={exec_cmd=function(cmd) return cmd end}
+hl.dispatch=function() notified=notified+1 end
+local rename=os.rename
+os.rename=function() return nil,'simulated rename failure' end
+local failed=workspace('23')
+move(failed,2320,240,40,0)
+move(failed,2360,240,40,0)
+os.rename=rename
+assert(notified==1 and not io.open(state..'orbit/23.widths.tmp'))
+print('Window history, staged reload, cache and persistence failure passed')
+
+-- A portrait display used to favor the opposite side over the center.
+load_layout(fixture)
+local portrait = workspace('31')
+portrait.area = {x=0,y=0,w=1080,h=1920}
+portrait.targets[7],portrait.targets[6]=nil,nil
+local pt=portrait.targets
+pt[4].window.active=true
+layout.recalculate(portrait)
+assert(layout.layout_msg(portrait,'orbit-swap right'))
+layout.recalculate(portrait)
+near(pt[4].box.x,270)
+assert(layout.layout_msg(portrait,'orbit-swap up'))
+layout.recalculate(portrait)
+near(pt[4].box.x,270)
+move(portrait,950,960,0,-300)
+assert(layout.layout_msg(portrait,'orbit-swap right'))
+layout.recalculate(portrait)
+near(pt[4].box.x,810)
+near(pt[4].box.y,660)
+
+-- A saved left edge forces the right edge to clamp after changing screens.
+-- Pulling left must leave the visible right divider exactly where it was.
+assert(io.open(toggle,'w')):close()
+load_layout(fixture)
+assert(io.open(state..'orbit/32.widths','w')):write('widths_on_left 0.6\n'):close()
+local screen=workspace('32')
+screen.area={x=0,y=0,w=1200,h=1000}
+layout.recalculate(screen)
+near(screen.targets[2].box.w,720)
+screen.area.w=3000
+layout.recalculate(screen)
+near(screen.targets[3].box.w,600)
+move(screen,1800,400,-100,0)
+near(screen.targets[2].box.w,1700)
+near(screen.targets[3].box.w,600)
+load_layout(fixture)
+layout.recalculate(screen)
+near(screen.targets[3].box.w,600)
+os.remove(toggle)
+print('Adjacent swaps and independent resizing after monitor changes passed')
+
+-- A preset issued between pointer down and release wins over the old
+-- drag, even if the user later cycles back to the same ratio.
+local choice = state..'orbit/aspect/44'
+local function preset(revision)
+  assert(io.open(choice,'w')):write('1:1\n',revision,'\n'):close()
+end
+assert(io.open(toggle,'w')):close()
+preset('first')
+assert(io.open(state..'orbit/44.widths','w')):write('widths_off_left 0.3\n'):close()
+load_layout(fixture)
+local race=workspace('44')
+local function left() return race.targets[2].box.w end
+near(left(),400)
+active=race.targets[1].window.workspace
+pointer={x=2320,y=240}
+press()
+pointer.x=2410
+layout.recalculate(race)
+near(left(),490)
+preset('second')
+release()
+load_layout(fixture)
+layout.recalculate(race)
+near(left(),400)
+move(race,2320,240,50,0)
+load_layout(fixture)
+layout.recalculate(race)
+near(left(),450)
+os.remove(toggle)
+load_layout(fixture)
+layout.recalculate(race)
+near(left(),600)
+print('Late mouse release, current preset and disabled widths passed')
+
+local commands = {}
+o = {bind=function(key,desc,fn) commands[key]=fn end}
+o.rebind=o.bind
+hl.get_active_workspace=function() return {id=11} end
+local dispatched
+hl.dispatch=function(cmd) dispatched=cmd end
+dofile('hypr/bindings.lua')
+for key, action in pairs({['SUPER + L']='cycle',['SUPER + ALT + L']='cycle back',
+    ['SUPER + CTRL + SHIFT + BACKSPACE']='aspect'}) do
+  commands[key]()
+  assert(dispatched:find('--workspace 11 '..action,1,true))
+end
