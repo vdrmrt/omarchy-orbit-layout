@@ -11,7 +11,7 @@ Stock.Workspaces {
 
   // The stock widget also answers omarchy.workspaces. Verify this instance.
   ShellIpc {
-    target: "vdrmrt.workspaces"
+    target: "io.github.vdrmrt.orbit"
     function status(): string {
       var mode = root.modeCache[root.activeWorkspaceId()]
       return mode && root.modeGlyph("orbit") === "◉" ? "orbit" : "waiting"

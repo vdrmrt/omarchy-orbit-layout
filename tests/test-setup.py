@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,7 @@ class Installation(unittest.TestCase):
         return {p:p.read_bytes() for p in self.app.config.rglob('*') if p.is_file()}
 
     def desktop(self, *args):
-        if args == ('omarchy-shell', 'vdrmrt.workspaces', 'status'):
+        if args == ('omarchy-shell', 'io.github.vdrmrt.orbit', 'status'):
             if self.missing:
                 raise subprocess.CalledProcessError(1, args)
             return 'orbit'
@@ -67,6 +68,55 @@ class Installation(unittest.TestCase):
         self.invoke('uninstall')
         self.assertEqual(a.main.read_text(), original)
         self.assertTrue(a.bindings.read_text().startswith('-- ' + a.keys))
+
+    def test_manager_checkout(self):
+        a = self.app
+        for name in a.payload:
+            path = a.plugin/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(a.src/name, path)
+        (a.plugin/'.git').mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'installed checkout'):
+            self.invoke('install')
+        a.src = a.plugin
+        self.invoke('install')
+        (a.plugin/'hypr/layout.lua').write_text('-- local edit')
+        with patch.object(a, 'reload_desktop') as reload:
+            self.invoke('install')
+            reload.assert_called_once_with(orbit=True)
+        a.shell.write_bytes(self.stock[a.shell])  # Already disabled by Omarchy.
+        self.invoke('uninstall')
+        self.assertEqual((a.plugin/'hypr/layout.lua').read_text(), '-- local edit')
+        self.assertEqual(a.main.read_bytes(), self.stock[a.main])
+
+    def test_legacy_loaders_and_missing_checkout(self):
+        a = self.app
+        a.main.write_text(a.old_layout)
+        a.bindings.write_text(a.old_keys)
+        a.shell.write_text(a.shell.read_text().replace('omarchy.workspaces', a.legacy_id))
+        self.invoke('install')
+        self.assertEqual(a.main.read_text(), a.layout)
+        self.assertEqual(a.bindings.read_text(), a.keys)
+        self.assertIn(a.plugin_id, a.shell.read_text())
+        shutil.rmtree(a.plugin)
+        script = 'package.preload["default.hypr.toggles"] = function() ran=true end\n'
+        subprocess.run(['lua', '-'], input=script+a.keys+a.layout+'assert(ran)', text=True,
+                       check=True, env=dict(os.environ, HOME=str(a.home)))
+        self.invoke('uninstall')
+
+    def test_preserve_modified_legacy_files(self):
+        a = self.app
+        a.main.write_text(a.old_layout)
+        a.bindings.write_text(a.old_keys)
+        a.shell.write_text(a.shell.read_text().replace('omarchy.workspaces', a.legacy_id))
+        for name in a.payload:
+            path = a.previous_plugin/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('personal changes')
+        before = self.snapshot()
+        with self.assertRaisesRegex(RuntimeError, 'Legacy Orbit files differ'):
+            self.invoke('install')
+        self.assertEqual(self.snapshot(), before)
 
     def test_roundtrip(self):
         a = self.app

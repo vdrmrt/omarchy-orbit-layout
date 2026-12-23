@@ -189,6 +189,10 @@ if [[ $direction == next ]]; then
 else
   case "$current" in dwindle) target=orbit ;; orbit) target=scrolling ;; scrolling) target=floating ;; floating) target=dwindle ;; *) target=dwindle ;; esac
 fi
+if [[ $target == orbit ]] && [[ $(hyprctl eval 'assert(o.orbit_available)') != ok ]]; then
+  failure="Run ./install.sh in the Orbit plugin directory to enable the layout."
+  exit 1
+fi
 mode=$target
 [[ $target != orbit ]] || mode=lua:orbit
 printf -v rule 'o.workspace_mode({ workspace = "%s", mode = "%s" })' "$id" "$mode"

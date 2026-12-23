@@ -420,6 +420,8 @@ hl.layout.register('orbit', {
   end,
 })
 
+if o then o.orbit_available = true end
+
 -- Call after Omarchy restores its toggles, which may set the global ratio.
 return function()
   if global_pair and enabled then

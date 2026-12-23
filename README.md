@@ -41,14 +41,25 @@ Tested with **Omarchy 4.6.2-1 and Hyprland 0.57.2**. Use a running
 Omarchy desktop with Lua configuration, Python 3, Bash, jq, Lua with
 `luac`, and `flock` from util-linux. No compiled Hyprland plugin is required.
 
-Run these commands as your desktop user from the project directory.
-Adjust the first line if you keep the project elsewhere.
+**Manual setup required.** Omarchy downloads the widget. Run the installer
+as your desktop user to register the Lua layout, enable its shortcuts and
+replace the stock workspace widget. If prompted to enable the widget while
+adding it, choose **No**. If Omarchy already downloaded Orbit, skip the first
+command.
 
 ```bash
-cd ~/Work/orbit-layout
+omarchy plugin add https://github.com/vdrmrt/orbit-layout.git
+cd ~/.config/omarchy/plugins/io.github.vdrmrt.orbit
 ./install.sh --dry-run
 ./install.sh
 ```
+
+**Installing from a development clone** also works. Run both installer commands
+above from your clone instead of adding the plugin through Omarchy. This
+copies the runtime files into the plugin directory. Use one installation
+method at a time. For a 0.1.0 upgrade, run the installer from your updated
+clone. It backs up and migrates an unmodified `vdrmrt.workspaces` installation
+and stops if it finds local changes.
 
 The dry run checks compatibility, runs tests and lists proposed changes.
 The installer expects one active `require("default.hypr.toggles")` statement
@@ -57,7 +68,7 @@ and one stock or Orbit workspace widget in `~/.config/omarchy/shell.json`.
 **Installation reloads Hyprland and restarts the Omarchy shell.** The
 installer backs up the files it changes, adds loaders to `hyprland.lua`
 and `bindings.lua` under `~/.config/hypr/`, and installs the widget and
-layout under `~/.config/omarchy/plugins/vdrmrt.workspaces/`. It updates the
+layout under `~/.config/omarchy/plugins/io.github.vdrmrt.orbit/`. It updates the
 bar entry if needed. Omarchy's packaged files stay untouched.
 
 ## Quick start
@@ -106,8 +117,9 @@ preset. Orbit workspaces without a saved choice inherit that global value.
 ## Customize
 
 Edit the settings at the top of [hypr/layout.lua](hypr/layout.lua) in the
-project, then run `./install.sh`. Updates replace installed plugin files,
-so keep your changes in the project copy.
+development clone, then run `./install.sh`. Keep your changes in that clone.
+Local edits in a manager checkout can block updates and are deleted when
+Omarchy removes the plugin.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -124,21 +136,43 @@ the center column. Saved manual splits take precedence over defaults.
 
 ## Update or uninstall
 
-After updating the project, run `./install.sh --dry-run` and review the
-changes. Run `./install.sh` to apply them. If everything is current, the
-installer still checks the running widget.
-
-To return to the stock workspace widget, run these from the project directory.
+For a manager installation, run the following from a terminal. The last
+step reloads Hyprland and restarts the shell even when the loaders are
+already current. The installer backup covers setup changes. It cannot
+undo a Git update that already completed.
 
 ```bash
-./uninstall.sh --dry-run
-./uninstall.sh
+omarchy plugin update io.github.vdrmrt.orbit
+cd ~/.config/omarchy/plugins/io.github.vdrmrt.orbit
+./install.sh --dry-run
+./install.sh
 ```
 
-Uninstall removes the managed loaders, plugin files and standard Orbit
-workspace rules. Those workspaces follow Omarchy's default layout.
-Backups, aspect choices and saved divider positions remain available.
-Custom rules that were replaced during cycling require manual restoration.
+To remove Orbit, **run the uninstaller before removing the checkout**.
+Save local edits first. Continue to the last command only after the
+uninstaller succeeds.
+
+```bash
+cd ~/.config/omarchy/plugins/io.github.vdrmrt.orbit
+./uninstall.sh --dry-run
+./uninstall.sh
+cd ~
+omarchy plugin remove io.github.vdrmrt.orbit
+```
+
+For a development clone, update the source with `git pull --ff-only` and
+run the installer commands from the clone. To remove it, run only the
+two uninstaller commands there. The uninstaller removes copied runtime
+files and keeps Git checkouts intact.
+
+Both methods restore the stock widget and remove managed loaders and
+standard Orbit workspace rules. Those workspaces follow Omarchy's default
+layout. Saved presets, divider positions and backups remain available.
+Custom workspace rules require manual restoration.
+
+If you removed the plugin through Omarchy first, reload Hyprland. The
+loaders skip missing files. Add the plugin again and run the removal
+sequence above to clean up the remaining loaders and Orbit rules.
 
 ## Troubleshooting
 
@@ -146,7 +180,7 @@ Run these checks from the project directory.
 
 ```bash
 hyprctl configerrors
-omarchy-shell vdrmrt.workspaces status
+omarchy-shell io.github.vdrmrt.orbit status
 bash hypr/orbit.sh current
 ```
 
@@ -215,6 +249,7 @@ run `omarchy restart shell` once the configuration is clean.
 
 The layout runs in Hyprland's Lua process. [Workspaces.qml](Workspaces.qml)
 inherits Omarchy's widget from `/usr/share/omarchy/shell/plugins/bar/widgets`.
+The stock widget handles both horizontal and vertical bars.
 Its internal methods can change across releases. The installer checks the
 expected interface and verifies both the stock refresh route and Orbit's
 own status route after installation.
@@ -243,5 +278,6 @@ and rollback scenarios. The preview loads the actual packaged widget.
 
 ## License
 
-This is a private development copy. No distribution license has been selected
-for the original Orbit code. See [LICENSE](LICENSE) before sharing.
+Orbit is available under the [MIT license](LICENSE). The workspace widget
+extends [Omarchy](https://github.com/omacom/omarchy)'s Workspaces widget.
+The license includes the upstream copyright notice.

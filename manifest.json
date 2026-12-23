@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "id": "vdrmrt.workspaces",
+  "id": "io.github.vdrmrt.orbit",
   "name": "Orbit Workspaces",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": "vdrmrt",
-  "description": "Workspace indicators with Orbit layout cycling",
+  "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "Orbit Workspaces",
-    "description": "Workspace indicators with Orbit layout cycling",
+    "description": "Centered tiling for widescreens with independent resizing, workspace presets and layout cycling.",
     "category": "Compositor",
     "allowMultiple": false
   },

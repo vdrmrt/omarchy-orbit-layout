@@ -1,4 +1,4 @@
-local command = 'bash "$HOME/.config/omarchy/plugins/vdrmrt.workspaces/hypr/orbit.sh" '
+local command = 'bash "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit/hypr/orbit.sh" '
 local function on_workspace(action)
   return function()
     local ws = hl.get_active_workspace()

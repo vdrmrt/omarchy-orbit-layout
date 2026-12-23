@@ -40,6 +40,8 @@ for name in omarchy-shell omarchy-notification-send omarchy-restart-hyprctl omar
   ln -s /usr/bin/true "$tmp/$name"
 done
 export PATH="$tmp:/usr/bin"
+if FAIL_EVAL=1 hypr/orbit.sh cycle back; then exit 1; fi
+[[ ! -e $state/workspace-layouts/1.lua ]]
 for expected in floating scrolling orbit dwindle; do
   hypr/orbit.sh cycle
   [[ $(hypr/orbit.sh current 1) == "$expected" ]]
