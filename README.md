@@ -101,7 +101,7 @@ preset. Orbit workspaces without a saved choice inherit that global value.
 ## Customize
 
 Advanced users can edit the defaults at the top of
-[hypr/layout.lua](hypr/layout.lua) in their installed plugin and run
+[hypr/geometry.lua](hypr/geometry.lua) in their installed plugin and run
 `hyprctl reload`. Save a separate copy of your edits. Local changes can
 block manager updates and are deleted when Omarchy removes the plugin.
 
@@ -135,9 +135,11 @@ to your Hyprland configuration. Orbit workspaces fall back to Dwindle on
 the tested version. Saved layout choices, presets, splits and custom rule
 backups remain in the Omarchy state directory for reuse.
 
-If you used the **pre-release installer**, its Lua loaders are separate
-from the manager. Use that version's uninstaller before switching installation
-methods. New installations require no migration.
+**Upgrading a pre-release installation.** Manager checkouts can update
+directly. The old guarded loaders in `hyprland.lua` and `bindings.lua`
+look for filenames that Orbit no longer provides, so they are inert. If
+you installed a runtime copy from a development clone, use that clone's
+uninstaller before adding Orbit through the manager. Keep your backups.
 
 ## Troubleshooting
 
@@ -210,7 +212,11 @@ The stock widget handles both horizontal and vertical bars.
 [Service.qml](Service.qml) registers Orbit through `hyprctl eval` when the
 shell enables the plugin and after each Hyprland configuration reload.
 A single service handles all monitors. A saved Orbit workspace may briefly
-show Dwindle before the shell finishes starting or reloading.
+show Dwindle before the shell finishes starting or reloading. The widget
+uses the live tiled layout for open workspaces and preserves Omarchy's
+floating override. A failed activation triggers one clean retry and a
+final cleanup reload if the retry fails. Orbit only commits an aspect
+change after the new session registers its layout and shortcuts.
 
 Keyboard and bar actions capture their workspace before waiting on a shared
 lock. Aspect changes check Hyprland errors before and after reload. Orbit

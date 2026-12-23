@@ -6,7 +6,7 @@ trap 'rm -r -- "$tmp"' EXIT
 export HOME=$tmp XDG_STATE_HOME=$tmp/.local/state HYPRLAND_INSTANCE_SIGNATURE=test
 state=$XDG_STATE_HOME/omarchy
 mkdir -p "$state/orbit/aspect" "$state/toggles/hypr"
-luac -p hypr/bindings.lua
+luac -p hypr/shortcuts.lua
 lua tests/test-orbit.lua
 mkdir -p "$HOME/.config/omarchy/plugins"
 ln -s "$PWD" "$HOME/.config/omarchy/plugins/io.github.vdrmrt.orbit"
@@ -18,11 +18,21 @@ case "$1" in
     id=$(cat "$HOME/active" 2>/dev/null || echo 1)
     touch "$HOME/captured"
     printf '{"id":%s,"tiledLayout":"dwindle"}' "$id" ;;
-  workspaces) echo '[{"id":1,"tiledLayout":"dwindle"}]' ;;
+  workspaces)
+    mode=$(cat "$HOME/live" 2>/dev/null || echo dwindle)
+    printf '[{"id":1,"tiledLayout":"%s"}]\n' "$mode" ;;
   plugin) echo '[{"name":"hyprbars"}]' ;;
   eval)
     sleep "${ORBIT_TEST_DELAY:-0}"
-    if [[ -n ${FAIL_EVAL:-} ]]; then echo rejected; else echo ok; fi ;;
+    if [[ -n ${FAIL_EVAL:-} ]]; then echo rejected; exit; fi
+    if [[ $2 == assert*orbit_reload_pending* ]]; then
+      if [[ -n ${FAIL_ACTIVATION:-} ]]; then exit 7; fi
+      if [[ -e $HOME/starting ]]; then rm "$HOME/starting"; exit 7; fi
+    elif [[ $2 == 'o.workspace_mode('* && $2 == *'workspace = "1"'* ]]; then
+      mode=$(sed -n 's/.*mode = "\([a-z:]*\)".*/\1/p' <<< "$2")
+      [[ $mode == floating ]] || echo "$mode" > "$HOME/live"
+    fi
+    echo ok ;;
   configerrors)
     if [[ -f $HOME/invalid ]]; then echo "simulated Lua error"; fi ;;
   reload)
@@ -59,7 +69,7 @@ hypr/orbit.sh aspect
 touch "$state/toggles/hypr/single-window-aspect-ratio.lua"
 touch "$state/orbit/1.rows"
 printf 'widths_on_left 0.3\nwidths_off_right 0.7\n' > "$state/orbit/1.widths"
-lua -e 'local a=dofile("hypr/layout.lua").aspect_ratios; for i=1,#a do print(a[i%#a+1]) end' > "$tmp/ratios"
+lua -e 'local a=dofile("hypr/geometry.lua").aspect_ratios; for i=1,#a do print(a[i%#a+1]) end' > "$tmp/ratios"
 test -s "$tmp/ratios"
 while read -r ratio; do
   hypr/orbit.sh aspect
@@ -100,6 +110,25 @@ cp "$state/orbit/aspect/1" "$tmp/aspect"
 if FAIL_RELOAD=1 hypr/orbit.sh aspect; then exit 1; fi
 cmp "$tmp/widths" "$state/orbit/1.widths"
 cmp "$tmp/aspect" "$state/orbit/aspect/1"
+
+# The widget must reflect the actual layout while activation is pending.
+echo dwindle > "$tmp/live"
+[[ $(hypr/orbit.sh current 1) == dwindle ]]
+cp "$state/single-window-aspect-choice" "$tmp/global"
+if hypr/orbit.sh aspect; then exit 1; fi
+cmp "$tmp/global" "$state/single-window-aspect-choice"
+cmp "$tmp/aspect" "$state/orbit/aspect/1"
+echo lua:orbit > "$tmp/live"
+[[ $(hypr/orbit.sh current 1) == orbit ]]
+: > "$tmp/reloads"
+if FAIL_ACTIVATION=1 hypr/orbit.sh aspect; then exit 1; fi
+cmp "$tmp/aspect" "$state/orbit/aspect/1"
+[[ $(wc -l < "$tmp/reloads") == 2 ]]
+touch "$tmp/starting"
+hypr/orbit.sh aspect
+[[ ! -e $tmp/starting ]]
+cp "$tmp/aspect" "$state/orbit/aspect/1"
+echo 'Live layout, delayed activation and failed reactivation rollback passed'
 
 # A successful IPC request can report Lua errors. Restore and reload again.
 : > "$tmp/reloads"

@@ -29,3 +29,16 @@ for generation = 1, 2 do
   end
 end
 print("Runtime activation and duplicate shortcut checks passed")
+
+-- Pre-release guarded loaders must not reactivate the plugin after disable.
+assert(not loadfile(path .. "layout.lua") and not loadfile(path .. "bindings.lua"))
+keys = {}
+o = {bind = record, rebind = function() error("simulated rebind failure") end}
+assert(not pcall(dofile, path .. "runtime.lua"))
+assert(not o.orbit_available and o.orbit_started)
+assert(not pcall(dofile, path .. "runtime.lua") and layouts == 3)
+keys = {}
+o = {bind = record, rebind = record}
+dofile(path .. "runtime.lua")
+assert(o.orbit_available and layouts == 4)
+print("Legacy loaders, partial activation and clean retry passed")

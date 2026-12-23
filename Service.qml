@@ -8,6 +8,7 @@ Item {
   id: root
   property bool pending: false
   property bool registered: false
+  property bool retrying: false
 
   function activate() {
     if (load.running) {
@@ -15,6 +16,7 @@ Item {
       return
     }
     pending = false
+    registered = false
     load.running = true
   }
 
@@ -29,23 +31,50 @@ Item {
       }
     }
     onExited: (code, status) => {
-      if (root.pending) Qt.callLater(root.activate)
-      else if (code !== 0 || !root.registered)
-        Quickshell.execDetached(["omarchy-notification-send", "Orbit", "Could not activate the layout. Check hyprctl configerrors and the Omarchy shell log."])
+      if (root.pending) {
+        Qt.callLater(root.activate)
+        return
+      }
+      if (code === 0 && root.registered) {
+        root.retrying = false
+        // The widget may have read Dwindle before registration finished.
+        Quickshell.execDetached(["omarchy-shell", "-q", "omarchy.workspaces", "refresh"])
+        return
+      }
+      // A Lua error can leave live handlers behind. Reload once to retry
+      // from scratch, then clean up without entering a reload loop.
+      root.registered = false
+      if (root.retrying) {
+        skipCleanupEvent.restart()
+        Quickshell.execDetached(["omarchy-notification-send", "Orbit", "Activation failed. Check the Omarchy shell log and reload Hyprland after correcting the error."])
+      }
+      root.retrying = true
+      Quickshell.execDetached(["hyprctl", "reload"])
     }
+  }
+
+  Timer {
+    id: skipCleanupEvent
+    interval: 3000
+    onTriggered: root.retrying = false
   }
 
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event && event.name === "configreloaded") root.activate()
+      if (!event || event.name !== "configreloaded") return
+      if (skipCleanupEvent.running) {
+        skipCleanupEvent.stop()
+        root.retrying = false
+        return
+      }
+      root.activate()
     }
   }
 
   Component.onCompleted: activate()
-  // Reload the user's own bindings and layouts, including any custom overrides.
-  // Never depend on a plugin file here. Removal can delete it immediately.
+  // Restore the user's own bindings and layouts even if removed mid-activation.
   Component.onDestruction: {
-    if (registered || load.running) Quickshell.execDetached(["hyprctl", "reload"])
+    if (registered || load.running || retrying) Quickshell.execDetached(["hyprctl", "reload"])
   }
 }

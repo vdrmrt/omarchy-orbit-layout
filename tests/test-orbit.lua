@@ -1,5 +1,5 @@
 assert(os.getenv("HYPRLAND_INSTANCE_SIGNATURE") == "test" and os.getenv("XDG_STATE_HOME") == os.getenv("HOME").."/.local/state", "Run via bash tests/check.sh")
-local load_layout = assert(loadfile('hypr/layout.lua'))
+local load_layout = assert(loadfile('hypr/geometry.lua'))
 local configured = load_layout()
 local fixture = {
   center_min_width=.2, center_max_width=.8, default_width=.5, side_windows=2,
@@ -262,7 +262,7 @@ o.rebind=o.bind
 hl.get_active_workspace=function() return {id=11} end
 local dispatched
 hl.dispatch=function(cmd) dispatched=cmd end
-dofile('hypr/bindings.lua')
+dofile('hypr/shortcuts.lua')
 for key, action in pairs({['SUPER + L']='cycle',['SUPER + ALT + L']='cycle back',
     ['SUPER + CTRL + SHIFT + BACKSPACE']='aspect'}) do
   commands[key]()

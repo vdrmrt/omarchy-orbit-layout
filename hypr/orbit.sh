@@ -34,6 +34,27 @@ config_clean() {
   fi
 }
 
+# Wait for the service in the new Lua state. A successful reload request
+# can return before Hyprland has even discarded the previous registration.
+reload_runtime() {
+  local attempt reply actual
+  [[ $(hyprctl eval 'o.orbit_reload_pending = true') == ok ]] || return 1
+  reload_checked || return 1
+  for attempt in {1..50}; do
+    reply=$(hyprctl eval 'assert(o.orbit_available and not o.orbit_reload_pending)' 2>/dev/null) || reply=
+    if [[ $reply == ok ]]; then
+      config_clean || return 1
+      if [[ $current != orbit ]]; then return 0; fi
+      actual=$(live_layout) || return 1
+      # Focus may have moved and the target may have closed during reload.
+      if [[ -z $actual || $actual == lua:orbit ]]; then return 0; fi
+    fi
+    sleep .05
+  done
+  failure='Orbit did not reactivate. Restoring the previous aspect setting.'
+  return 1
+}
+
 reload_checked() {
   local reply
   reply=$(hyprctl reload) || return 1
@@ -102,7 +123,10 @@ elif [[ $action == current && -f $state/orbit/actions.lock ]]; then
 fi
 
 # Re-read this workspace's layout under the lock, even if focus changed.
-tiled=$(hyprctl workspaces -j | jq -r --argjson id "$id" 'first(.[] | select(.id == $id) | .tiledLayout) // ""')
+live_layout() {
+  hyprctl workspaces -j | jq -r --argjson id "$id" 'first(.[] | select(.id == $id) | .tiledLayout) // ""'
+}
+tiled=$(live_layout)
 mode_file="$layouts/$id.lua"
 # Floating can have a tiled layout underneath it. Omarchy's own parser
 # only accepts letters and therefore misses the colon in lua:orbit.
@@ -118,6 +142,10 @@ case $current in
        current=${tiled:-dwindle}
      fi ;;
 esac
+# Use saved state for closed workspaces and for floating, which Hyprland
+# represents as an overlay on the underlying tiled layout.
+saved_mode=$current
+if [[ $current != floating && -n $tiled ]]; then current=$tiled; fi
 [[ $current != lua:orbit ]] || current=orbit
 
 write_state() {
@@ -132,6 +160,12 @@ write_state() {
 
 aspect() {
   local choice="$state/single-window-aspect-choice" label="Single-window" value next
+  # A shortcut queued across a reload must never overwrite global settings
+  # just because the workspace has temporarily fallen back to Dwindle.
+  if [[ $saved_mode == lua:orbit && $current != orbit ]]; then
+    failure='Orbit is not active on this workspace. The aspect setting was left unchanged.'
+    return 1
+  fi
   value=$(cat "$choice" 2>/dev/null || true)
   if [[ $current == orbit ]]; then
     if [[ ! -f $toggle ]]; then
@@ -142,7 +176,7 @@ aspect() {
     choice="$state/orbit/aspect/$id"
     if [[ -s $choice ]]; then value=$(head -n 1 "$choice"); fi
   fi
-  next=$(lua - "$(dirname "$0")/layout.lua" "$value" <<'LUA'
+  next=$(lua - "$(dirname "$0")/geometry.lua" "$value" <<'LUA'
 local ratios = dofile(arg[1]).aspect_ratios
 local index = 1
 for i, ratio in ipairs(ratios) do
@@ -172,7 +206,7 @@ LUA
     [[ -f $toggle ]] || return 1
   fi
   # The Omarchy toggle helper can suppress a reload failure.
-  reload_checked
+  reload_runtime
   commit
   omarchy-notification-send -g '' "$label aspect: $next" || true
 }
