@@ -80,6 +80,16 @@ Item {
     }
   }
 
+  // Session history only needs occasional maintenance, never per monitor.
+  Timer {
+    interval: 24 * 60 * 60 * 1000
+    triggeredOnStart: true
+    running: true
+    repeat: true
+    onTriggered: Quickshell.execDetached(["bash", Quickshell.env("HOME") +
+      "/.config/omarchy/plugins/io.github.vdrmrt.orbit/hypr/orbit.sh", "cleanup-orders"])
+  }
+
   Component.onCompleted: activate(false)
   Component.onDestruction: {
     if (phase !== "inactive") Quickshell.execDetached(["hyprctl", "reload"])

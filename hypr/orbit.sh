@@ -6,6 +6,26 @@ layouts="$state/workspace-layouts"
 dir=$(dirname "$0")
 cycle=(dwindle floating scrolling lua:orbit)
 toggle="$HOME/.local/state/omarchy/toggles/hypr/single-window-aspect-ratio.lua"
+# Order files belong to one compositor session. Leave preferences, backups
+# and unfamiliar filenames alone, even when they are much older.
+if [[ ${1:-} == cleanup-orders ]]; then
+  orders="$state/orbit"
+  [[ -d $orders && ! -L $orders && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || exit 0
+  active=$(hyprctl instances -j | jq -ser --arg self "$HYPRLAND_INSTANCE_SIGNATURE" '
+    select(length == 1) | .[0] | select(type == "array") |
+    map(.instance) | select(all(.[]; type == "string" and test("^[a-zA-Z0-9_-]+$"))) |
+    select(index($self) != null) | .[]') || exit 0
+  declare -A running=()
+  while IFS= read -r session; do running[$session]=1; done <<< "$active"
+  while IFS= read -r -d '' path; do
+    [[ ${path##*/} =~ ^([a-f0-9]{40}_[0-9]+_[0-9]+)-[0-9]+\.order$ ]] || continue
+    session=${BASH_REMATCH[1]}
+    [[ -n ${running[$session]:-} ]] && continue
+    [[ -f $path && ! -L $path ]] && rm -f -- "$path"
+  done < <(find "$orders" -maxdepth 1 -type f -name '*.order' -mmin +10080 -print0)
+  exit 0
+fi
+
 # The widget and bindings capture the target at input time. Standalone
 # invocations take a snapshot before waiting for another operation.
 id=

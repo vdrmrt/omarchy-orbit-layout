@@ -231,6 +231,15 @@ session. [state.lua](hypr/state.lua) saves changes to window order when
 windows enter or leave a workspace or change places. Repeated redraws
 with the same order skip disk writes.
 
+If a write fails, Orbit keeps the latest window order or divider positions
+in memory and retries after one second. The delay doubles up to 30 seconds.
+Reloading or exiting Hyprland clears unsaved changes.
+
+At startup and once a day, Orbit checks for session order files older
+than seven days. It only removes files from inactive sessions and skips
+cleanup if it cannot verify the running Hyprland instances. Presets, divider
+positions, workspace rules and backups are kept.
+
 Floating mode is an overlay on the tiled layout. Orbit reads literal
 `o.workspace_mode` calls from saved rules without running the Lua again.
 It ignores comments and text inside strings. It cannot infer the result

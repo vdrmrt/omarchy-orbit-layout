@@ -193,14 +193,45 @@ os.remove(toggle)
 local notified = 0
 hl.dsp={exec_cmd=function(cmd) return cmd end}
 hl.dispatch=function() notified=notified+1 end
-local rename=os.rename
-os.rename=function() return nil,'simulated rename failure' end
-local failed=workspace('23')
-move(failed,2320,240,40,0)
-move(failed,2360,240,40,0)
-os.rename=rename
+local retry
+hl.timer = function(callback, opts)
+  assert(not retry and opts.type == 'oneshot')
+  retry = {run=callback, delay=opts.timeout}
+end
+local function tick(expected)
+  assert(retry and retry.delay == expected)
+  local run = retry.run
+  retry = nil
+  run()
+end
+load_layout(fixture)
+local failed = workspace('23')
+local rename = os.rename
+os.rename = function() return nil, 'simulated rename failure' end
+move(failed,2420,240,40,0)
+move(failed,2460,240,40,0)
+local returning = table.remove(failed.targets, 2)
+layout.recalculate(failed)
+table.insert(failed.targets, returning)
+layout.recalculate(failed)
 assert(notified==1 and not io.open(state..'orbit/23.widths.tmp'))
-print('Window history, staged reload, cache and persistence failure passed')
+assert(table.concat(State.read_order('23'), ',') == '1,2,3,4,5,6,7')
+for _, delay in ipairs({1000,2000,4000,8000,16000,30000}) do tick(delay) end
+os.rename = rename
+tick(30000)
+assert(not retry and notified==1)
+assert(table.concat(State.read_order('23'), ',') == '1,3,4,5,6,7,2')
+load_layout(fixture)
+layout.recalculate(failed)
+near(failed.targets[1].box.x, 2500)
+-- A newer successful write must also invalidate any pending snapshot.
+os.rename = function() return nil, 'second failure' end
+State.save_order('23', {'old'})
+os.rename = rename
+State.save_order('23', {'new'})
+tick(1000)
+assert(not retry and State.read_order('23')[1] == 'new')
+print('Window history, staged reload, cache and persistence retry passed')
 
 -- A portrait display used to favor the opposite side over the center.
 load_layout(fixture)

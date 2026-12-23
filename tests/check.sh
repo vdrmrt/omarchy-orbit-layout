@@ -14,6 +14,7 @@ lua tests/test-runtime.lua
 cat > "$tmp/hyprctl" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
+  instances) cat "$HOME/instances" ;;
   activeworkspace)
     id=$(cat "$HOME/active" 2>/dev/null || echo 1)
     touch "$HOME/captured"
@@ -52,6 +53,30 @@ for name in omarchy-shell omarchy-notification-send omarchy-restart-hyprctl omar
   ln -s /usr/bin/true "$tmp/$name"
 done
 export PATH="$tmp:/usr/bin"
+# Only old order files belonging to confirmed inactive sessions are disposable.
+(
+  hash=0123456789abcdef0123456789abcdef01234567
+  export HYPRLAND_INSTANCE_SIGNATURE=${hash}_101_1
+  other=${hash}_102_2
+  old=${hash}_103_3
+  cd "$state/orbit"
+  keep=("$HYPRLAND_INSTANCE_SIGNATURE-1.order" "$other-2.order" custom.order 3.widths 3.rows aspect/3)
+  touch -d '9 days ago' "${keep[@]}" "$old-3.order"
+  touch "$old-4.order"
+  ln -s "$old-4.order" "$old-5.order"
+  cd - >/dev/null
+  for invalid in '[]' 'invalid' '[{"instance":"other"}]' '[{"instance":"'"$HYPRLAND_INSTANCE_SIGNATURE"'"},{}]'; do
+    echo "$invalid" > "$HOME/instances"
+    hypr/orbit.sh cleanup-orders 2>/dev/null
+    [[ -f $state/orbit/$old-3.order ]]
+  done
+  printf '[{"instance":"%s"},{"instance":"%s"}]\n' "$HYPRLAND_INSTANCE_SIGNATURE" "$other" > "$HOME/instances"
+  hypr/orbit.sh cleanup-orders
+  cd "$state/orbit"
+  [[ ! -e $old-3.order && -f $old-4.order && -L $old-5.order ]]
+  for file in "${keep[@]}"; do [[ -f $file ]]; done
+)
+echo 'Inactive session cleanup and active session protection passed'
 if FAIL_EVAL=1 hypr/orbit.sh cycle back; then exit 1; fi
 [[ ! -e $state/workspace-layouts/1.lua ]]
 mkdir -p "$state/workspace-layouts"

@@ -13,28 +13,54 @@ local function read_line(path)
   return line or ''
 end
 
--- Keep the last good file on write failure. Warn once per config load.
-local warned = false
-local function write_state(path, lines)
-  if not path then return end
+-- Keep the last good file intact even if the temporary write or close fails.
+local function replace(path, contents)
   local tmp = path .. '.tmp'
   local file, err = io.open(tmp, 'w')
   if file then
-    local wrote, write_error = file:write(table.concat(lines, '\n'), '\n')
+    local wrote, write_error = file:write(contents)
     local closed, close_error = file:close()
     if wrote and closed then
       local renamed
       renamed, err = os.rename(tmp, path)
-      if renamed then return end
+      if renamed then return true end
     else
       err = write_error or close_error
     end
     os.remove(tmp)
   end
+  return false, err
+end
+
+-- Keep only the newest snapshot per file. One timer handles all failures,
+-- independent of redraws. Hyprland cancels it when this Lua state unloads.
+local pending, scheduled, warned = {}, false, false
+local function schedule_retry(delay)
+  if scheduled or not next(pending) then return end
+  scheduled = true
+  hl.timer(function()
+    scheduled = false
+    for path, contents in pairs(pending) do
+      if replace(path, contents) then pending[path] = nil end
+    end
+    schedule_retry(math.min(delay * 2, 30000))
+  end, {timeout = delay, type = 'oneshot'})
+end
+
+local function write_state(path, lines)
+  if not path then return end
+  local contents = table.concat(lines, '\n') .. '\n'
+  local ok, err = replace(path, contents)
+  if ok then
+    pending[path] = nil
+    return
+  end
+  pending[path] = contents
+  schedule_retry(1000)
   if not warned then
     warned = true
     print('Orbit could not save '..path..': '..tostring(err))
-    hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Check the Orbit state directory.'"))
+    hl.dispatch(hl.dsp.exec_cmd("omarchy-notification-send 'Orbit' 'Could not save window positions. Retrying in the background.'"))
   end
 end
 

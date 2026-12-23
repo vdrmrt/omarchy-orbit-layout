@@ -7,6 +7,8 @@
 - Restore configured shortcuts on disable or removal and retain workspace preferences.
 - Use the plugin ID `io.github.vdrmrt.orbit`.
 - Check that Orbit is registered before cycling into it.
+- Retry failed saves of window order and divider positions while Hyprland is running.
+- Clean up inactive session order files older than seven days.
 - Adopt the MIT license.
 
 ## 0.1.0
