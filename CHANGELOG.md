@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Update the README and plugin descriptions to highlight the center width shortcut, independent resizing and setup without configuration files.
+
 ## 1.0.1
 
 - Batch initial state reads and move file writes out of layout callbacks.

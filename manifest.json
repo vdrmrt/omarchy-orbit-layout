@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.vdrmrt.orbit",
   "name": "Orbit Layout",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "vdrmrt",
   "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
   "kinds": [
