@@ -8,7 +8,15 @@ Keep your editor in focus, your documentation within reach and your terminal clo
 
 ![Orbit on an ultrawide desktop with two stacked center windows and two windows on each side](preview.webp)
 
-[Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Update or uninstall](#update-or-uninstall) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
+[Features](#features) · [Install](#install) · [Quick start](#quick-start) · [Controls](#controls) · [Customize](#customize) · [Update or uninstall](#update-or-uninstall) · [Troubleshooting](#troubleshooting) · [Recovery](#recovery)
+
+## Features
+
+- **Centered tiling for wide displays.** Keep your main window in the middle while Orbit stacks companion windows on either side.
+- **Drag windows into place.** Hold **Super** and left-drag. The window follows the pointer, and the layout previews the swap or insertion before you drop it.
+- **Put any tile front and center.** Press **Super + Alt + C** to swap the focused tile with the top-center window. Press again to swap back.
+- **Resize and rebalance with the mouse.** Drag either side of the center column independently. Double-click a column divider to equalize the side widths, or a row divider to equalize its two adjacent rows.
+- **Keep a different setup on each workspace.** Orbit remembers divider positions and aspect presets per numbered workspace. Click the active workspace indicator to cycle layouts.
 
 ## Install
 
@@ -47,6 +55,8 @@ and shows the backup path in a notification. See [Recovery](#recovery).
    window. The right column should keep its width.
 3. Open three more windows. Focus the bottom center window and press
    **Super + Shift + ↑** to swap it with the top center window.
+4. Hold **Super** and left-drag a side window onto the top-center tile to
+   swap them. Double-click a shared divider to balance it.
 
 ## How windows fill the screen
 
@@ -84,19 +94,36 @@ and up share the lower third of the center column, stacked vertically.
 | Super + L or click the active workspace indicator | Dwindle → Floating → Scrolling → Orbit → Dwindle |
 | Super + Alt + L | Cycle in reverse |
 | Super + Shift + ← / → / ↑ / ↓ | Swap with a neighbor across the shared edge |
+| Super + Alt + C | Swap the focused tiled window with the top center window |
+| Super + left-drag a tiled window | Preview and drop it into a new slot on this Orbit workspace |
 | Left-drag a vertical divider | Move one side of the center column independently |
 | Left-drag a horizontal divider | Resize the two adjacent windows in that column |
+| Double-click a vertical divider | Make the side columns equal while keeping the center width |
+| Double-click a horizontal divider | Give the two adjacent windows equal heights |
 | Super + Ctrl + Backspace | Toggle Omarchy's aspect setting across all workspaces |
 | Super + Ctrl + Shift + Backspace | Cycle 1:1 → 4:3 → 3:2 → 16:9 → 1:1 on this Orbit workspace |
 
 **Swapping.** When two windows share the requested edge, Orbit prefers
 the greatest overlap, then the closest midpoint. At the outer edge, the
 window stays put. Floating windows and other layouts use native swaps.
+After promoting a window, press **Super + Alt + C** again while it is
+focused in the top center to swap it back. A directional swap or a reload
+ends that shortcut's ability to swap back.
+
+**Rearranging by mouse.** Hold **Super** and left-drag a tiled window.
+The grabbed window follows the pointer, and the gap in the layout previews
+where it will land. Aim at the middle of a tile to swap, or near its top or
+bottom edge to insert above or below it. The top-center tile always swaps.
+When inserting into a different column, a window from the far end of that
+column moves into the vacated slot. Release over a tile to save the order,
+or outside the tiles to cancel the rearrangement. Floating windows and
+other layouts use Hyprland's usual move.
 
 **Resizing.** No modifier key is needed. Orbit saves divider positions
 on release for each numbered workspace. Row heights are remembered per
-column and stack size. Widths are stored separately for aspect mode on
-and off. A lone window has no shared divider.
+column and stack size. Balanced dividers are saved the same way. Widths
+are stored separately for aspect mode on and off. A lone window has no
+shared divider.
 
 **Resetting the width.** With aspect mode on, press **Super + Ctrl + Shift + Backspace** to apply the next preset to the center column or lone window.
 Keep pressing to return to the original ratio.

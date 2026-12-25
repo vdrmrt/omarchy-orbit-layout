@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Rearrange tiles with **Super + left-drag**. The window follows the pointer while Orbit previews the new slot. Drop near a tile edge to insert above or below it, or in the middle to swap.
+- Press **Super + Alt + C** to swap the focused tile with the top-center window. Press again from the center to swap back.
+- Double-click a shared divider to balance it. Vertical dividers equalize the sides while preserving the center width. Horizontal dividers equalize the two adjacent rows. Orbit saves the new sizes per workspace.
+
 ## 1.0.2
 
 - Update the README and plugin descriptions to highlight the center width shortcut, independent resizing and setup without configuration files.

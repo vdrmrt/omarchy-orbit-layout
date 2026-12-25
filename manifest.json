@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "io.github.vdrmrt.orbit",
   "name": "Orbit Layout",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "vdrmrt",
-  "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
+  "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Drag windows to rearrange them, bring any tile to the center with a shortcut, and double-click dividers to balance them. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
   "kinds": [
     "bar-widget",
     "service"
@@ -15,7 +15,7 @@
   },
   "barWidget": {
     "displayName": "Orbit Layout",
-    "description": "Stop working in the corner of your widescreen. Keep your main window front and center, adjust its width with a shortcut, and let everything else fall into place. Built for widescreen and ultrawide monitors. No configuration required. Just install and start using.",
+    "description": "Shows your workspaces and the active workspace’s layout. Click the active workspace indicator to cycle through Dwindle, Floating, Scrolling, and Orbit.",
     "category": "Compositor",
     "defaultSection": "left",
     "allowMultiple": false

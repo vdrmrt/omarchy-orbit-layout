@@ -14,6 +14,14 @@ o.bind("SUPER + CTRL + SHIFT + BACKSPACE", "Cycle single-window aspect ratio", o
 o.rebind("SUPER + L", "Cycle workspace layout", on_workspace("cycle"))
 o.rebind("SUPER + ALT + L", "Cycle workspace layout back", on_workspace("cycle back"))
 
+o.bind("SUPER + ALT + C", "Promote Orbit window to center", function()
+  local window = hl.get_active_window()
+  local ws = window and window.workspace
+  if ws and not window.floating and not ws.has_fullscreen and ws.tiled_layout == "lua:orbit" then
+    hl.dispatch(hl.dsp.layout("orbit-promote"))
+  end
+end)
+
 -- Orbit handles directional swaps in Lua; other layouts retain Omarchy's behavior.
 for _, direction in ipairs({ "up", "down", "left", "right" }) do
   o.rebind("SUPER + SHIFT + " .. direction:upper(), "Swap window " .. direction, function()

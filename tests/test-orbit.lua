@@ -8,15 +8,22 @@ local fixture = {
   minimum_pixels=80, bottom_height=1/3, aspect_ratios={'1:1','4:3'},
 }
 local layout
-local press, release, pointer, active
+local press, release, super_drag, pointer, active
+local events = {}
+o = {rebind=function(key, _, fn, opts)
+  assert(key=='SUPER + mouse:272' and opts.mouse)
+  super_drag=fn
+end}
 hl = {
   bind=function(key, fn, opts)
     assert(key=='mouse:272' and opts.non_consuming)
     if opts.release then release=fn else press=fn end
   end,
+  on=function(event, fn) events[event]=fn end,
   get_config=function() return nil end,
   get_cursor_pos=function() return pointer end,
   get_monitor_at_cursor=function() return {active_workspace=active} end,
+  get_active_special_workspace=function() return nil end,
   get_workspace_windows=function() return {} end,
   layout = { register = function(name, impl) assert(name == 'orbit'); layout = impl end } }
 -- Simulate delivery of a worker callback without launching Hyprland.
@@ -151,6 +158,187 @@ near(t[1].box.w,400)
 near(t[3].box.w,620)
 print('Independent border resizing, limits, reload and workspace isolation passed')
 
+local promoted = workspace('51')
+local pt = promoted.targets
+pt[4].window.active = true
+local center_box, side_box = pt[1].box, pt[4].box
+assert(layout.layout_msg(promoted, 'orbit-promote'))
+layout.recalculate(promoted)
+near(pt[4].box.x, center_box.x)
+near(pt[4].box.w, center_box.w)
+near(pt[1].box.x, side_box.x)
+near(pt[1].box.y, side_box.y)
+assert(layout.layout_msg(promoted, 'orbit-promote'))
+layout.recalculate(promoted)
+near(pt[4].box.x, side_box.x)
+near(pt[1].box.x, center_box.x)
+assert(layout.layout_msg(promoted, 'orbit-promote'))
+load_layout(fixture)
+layout.recalculate(promoted)
+near(pt[4].box.x, center_box.x)
+assert(layout.layout_msg(promoted, 'orbit-promote'))
+layout.recalculate(promoted)
+near(pt[4].box.x, center_box.x)
+print('Promotion swaps with the top center, reverses and persists its order')
+
+local balanced = workspace('52')
+local bt = balanced.targets
+local click_timeout
+hl.timer = function(callback, opts)
+  if opts.timeout == 400 then click_timeout = callback end
+end
+hl.get_active_workspace = function() return active end
+hl.dsp = {layout=function(msg) return msg end}
+hl.dispatch = function(msg)
+  assert(layout.layout_msg(balanced, msg))
+  layout.recalculate(balanced)
+end
+local function click(x, y)
+  pointer = {x=x, y=y}
+  press()
+  release()
+end
+move(balanced,2420,240,100,0)
+click(2520,240)
+near(bt[2].box.w,600)
+click_timeout()
+click(2520,240)
+near(bt[2].box.w,600)
+click(2520,300)
+near(bt[2].box.w,600)
+click(2520,300)
+near(bt[2].box.w,550)
+near(bt[3].box.w,550)
+near(bt[1].box.w,900)
+
+move(balanced,2750,920,0,-100)
+move(balanced,2750,1120,0,40)
+local center_height = bt[1].box.h
+local rows_height = bt[6].box.h + bt[7].box.h
+click(2750,1160)
+move(balanced,2750,1160,0,-20)
+near(bt[7].box.h,180)
+click(2750,1140)
+click(2750,1140)
+near(bt[6].box.h,rows_height/2)
+near(bt[7].box.h,rows_height/2)
+near(bt[1].box.h,center_height)
+near(bt[2].box.h,600)
+load_layout(fixture)
+layout.recalculate(balanced)
+near(bt[2].box.w,550)
+near(bt[6].box.h,rows_height/2)
+hl.timer = function() end
+print('Double-click balances columns and adjacent rows, ignoring slow clicks and drags')
+
+local rearranged = workspace('53')
+local rt = table.move(rearranged.targets, 1, #rearranged.targets, 1, {})
+local live_windows = {}
+for i, target in ipairs(rt) do live_windows[i] = target.window end
+hl.get_workspace_windows = function() return live_windows end
+local frame
+hl.timer = function(callback, opts)
+  if opts.timeout == 32 then frame = callback end
+end
+local native_drag = {}
+local picked, lifted, held
+hl.dsp.window = {drag=function() return native_drag end}
+hl.dispatch = function(msg)
+  if msg == native_drag then
+    held = not held
+    if held and picked then
+      for i, target in ipairs(rearranged.targets) do
+        if target == picked then lifted = table.remove(rearranged.targets, i); break end
+      end
+    elseif not held and lifted then
+      table.insert(rearranged.targets, lifted)
+      lifted = nil
+    end
+    layout.recalculate(rearranged)
+    return {ok=true, request_release=held}
+  end
+  assert(layout.layout_msg(rearranged, msg))
+  layout.recalculate(rearranged)
+end
+active = rt[1].window.workspace
+local function grab(t)
+  pointer = {x=t.box.x+t.box.w/2, y=t.box.y+t.box.h/2}
+  picked = t
+  assert(super_drag().request_release)
+end
+grab(rt[3])
+pointer = {x=2600,y=350}
+local floating_box = {x=2530,y=320,w=500,h=600}
+lifted.box = floating_box
+frame()
+assert(rt[3].box == floating_box, 'Orbit moved the window during native drag')
+near(rt[1].box.x,3420)
+assert(reader.read_order('53')[1]=='1', 'preview saved the order')
+super_drag()
+assert(reader.read_order('53')[1]=='3', 'drop did not save the order')
+
+grab(rt[5])
+pointer = {x=2100,y=145}
+frame()
+near(rt[2].box.y,720)
+near(rt[4].box.x,3420)
+super_drag()
+load_layout(fixture)
+layout.recalculate(rearranged)
+near(rt[5].box.y,120)
+near(rt[2].box.y,720)
+
+grab(rt[5])
+pointer = {x=2100,y=1300}
+frame()
+near(rt[2].box.y,120)
+pointer = {x=1800,y=150}
+super_drag()
+near(rt[5].box.y,120)
+
+grab(rt[5])
+pointer = {x=2600,y=350}
+frame()
+near(rt[3].box.x,1920)
+local original_workspace = active
+active = {name='54',tiled_layout='lua:orbit'}
+events['workspace.active']()
+active = original_workspace
+events['workspace.active']()
+super_drag()
+near(rt[5].box.x,1920)
+assert(table.concat(reader.read_order('53'), ',') == '3,5,1,2,4,6,7')
+
+picked = nil
+pointer = {x=2100,y=350}
+assert(super_drag().request_release)
+pointer = {x=2600,y=350}
+super_drag()
+assert(table.concat(reader.read_order('53'), ',') == '3,5,1,2,4,6,7')
+
+local native_calls = 0
+hl.dispatch = function(msg)
+  assert(msg == native_drag)
+  native_calls = native_calls + 1
+  return {ok=true, request_release=native_calls % 2 == 1}
+end
+active = {name='54',tiled_layout='dwindle'}
+assert(super_drag().request_release)
+active = original_workspace
+assert(not super_drag().request_release)
+assert(native_calls == 2, 'native drag must end even when focus moves to Orbit')
+
+pointer = {x=2100,y=350}
+hl.get_workspace_windows = function()
+  return {{floating=true, at={x=2000,y=300}, size={x=200,y=200}}}
+end
+assert(super_drag().request_release)
+hl.get_workspace_windows = function() return {} end
+assert(not super_drag().request_release)
+assert(native_calls == 4, 'floating windows on Orbit must use the native drag')
+hl.timer = function() end
+print('Super drag previews, swaps, insertion, cancellation and native fallback passed')
+
 -- Exercise long sessions and a reload where the first target arrives alone.
 local state = os.getenv('XDG_STATE_HOME')..'/omarchy/'
 local order = state..'orbit/test-1.order'
@@ -210,7 +398,7 @@ os.remove(toggle)
 
 -- An atomic replacement failure leaves the last good split in place.
 local notified = 0
-hl.dsp={exec_cmd=function(cmd) return cmd end}
+hl.dsp={exec_cmd=function(cmd) return cmd end, layout=function(msg) return msg end}
 hl.dispatch=function() notified=notified+1 end
 load_layout(fixture)
 local failed = workspace('23')
@@ -358,3 +546,16 @@ for key, action in pairs({['SUPER + L']='cycle',['SUPER + ALT + L']='cycle back'
   commands[key]()
   assert(dispatched:find('--workspace 11 '..action,1,true))
 end
+local focused = {workspace={tiled_layout='lua:orbit'}}
+hl.get_active_window = function() return focused end
+local promote = commands['SUPER + ALT + C']
+promote()
+assert(dispatched == 'orbit-promote')
+dispatched = nil
+focused.floating = true
+promote()
+assert(not dispatched)
+focused.floating = false
+focused.workspace.tiled_layout = 'dwindle'
+promote()
+assert(not dispatched)

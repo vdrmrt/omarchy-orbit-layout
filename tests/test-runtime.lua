@@ -11,8 +11,10 @@ hl.bind = function(button, _, opts)
   assert(not keys[key])
   keys[key] = true
 end
-local function record(key)
+hl.on = function() end
+local function record(key, _, _, opts)
   assert(not keys[key], "Duplicate shortcut " .. key)
+  if key == "SUPER + mouse:272" then assert(opts.mouse) end
   keys[key] = true
 end
 for generation = 1, 2 do
@@ -21,9 +23,10 @@ for generation = 1, 2 do
   dofile(path .. "runtime.lua")
   dofile(path .. "runtime.lua")
   assert(layouts == generation and o.orbit_available)
-  assert(keys.press and keys.release)
+  assert(keys.press and keys.release and keys["SUPER + mouse:272"])
   assert(keys["SUPER + L"] and keys["SUPER + ALT + L"])
   assert(keys["SUPER + CTRL + SHIFT + BACKSPACE"])
+  assert(keys["SUPER + ALT + C"])
   for _, dir in ipairs({"LEFT", "RIGHT", "UP", "DOWN"}) do
     assert(keys["SUPER + SHIFT + " .. dir])
   end
